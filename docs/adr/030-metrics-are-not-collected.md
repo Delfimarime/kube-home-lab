@@ -45,7 +45,9 @@ this repository still carried the chart. Removing the capability is what removes
 - **A var file still naming a metrics field inside `observability` is silently ignored**, because
   OpenTofu drops unknown object attributes. `initial_deployment`, a variable of its own, only draws
   a warning about an undeclared variable.
-- **Applying this deletes the CRD bundle, and with it every `ServiceMonitor` in the cluster**,
-  including any this repository did not create. The metrics bucket is not touched.
+- **Applying this deletes the metrics store and leaves the Prometheus-operator CRDs behind.** Argo CD
+  removes the Application that installed them and never deletes a CRD with it, so an existing
+  environment keeps them, and any `ServiceMonitor` another workload created, until somebody removes
+  them by hand. The metrics bucket is not touched either.
 - **Revisit** by choosing a store first: the scrape mechanism ADR 004 argues for still stands as the
   way to declare targets.

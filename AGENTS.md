@@ -95,13 +95,13 @@ somebody chose to leave open, a trap worth naming before somebody steps in it.
   then check that neither Application still lists a `resources-finalizer.argocd.argoproj.io`
   finalizer, then apply. This entry can go once that apply has happened in every environment.
 - **Metrics left this repository on 2026-12-25, and the first `tofu apply` after that deletes the
-  metrics store and the Prometheus-operator CRDs**
-  ([ADR 030](docs/adr/030-metrics-are-not-collected.md)). Deleting the CRDs deletes every
-  `ServiceMonitor` in the cluster, whoever created it, so check for ones this repository does not own
-  first: `kubectl get servicemonitors,podmonitors -A`. The metrics bucket stays, for somebody to
-  empty by hand. The chart versions that dropped the metrics values must be at the revision Argo CD
-  tracks before the apply, for the same reason as the entry above about `helm/`. This entry can go
-  once that apply has happened in every environment.
+  metrics store but not the Prometheus-operator CRDs or the metrics bucket**
+  ([ADR 030](docs/adr/030-metrics-are-not-collected.md)). Argo CD does not delete CRDs along with the
+  Application that installed them. Both are removed by hand, after the apply. Deleting the CRDs
+  deletes every `ServiceMonitor` in the cluster, whoever created it, so check first:
+  `kubectl get servicemonitors,podmonitors -A`. The chart versions that dropped the metrics values
+  must be at the revision Argo CD tracks before the apply, for the same reason as the entry above
+  about `helm/`. This entry can go once that has happened in every environment.
 - **The relationship store cannot be exposed outside the cluster, and its permission language is
   not a way around that.** It has no authentication of its own by design, and the model describes
   the graph rather than who may call the API — there is no model you can write that limits who
