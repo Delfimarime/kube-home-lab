@@ -8,7 +8,7 @@ module "identity" {
   database                    = var.identity.database
   gateway                     = local.identity_gateway
   bootstrap_admin_secret_name = var.identity.bootstrap_admin_secret_name
-  metrics                     = local.metrics.identity
+  tenant                      = local.tenants.identity
   keycloak = {
     version = var.identity.version
     image   = var.identity.image

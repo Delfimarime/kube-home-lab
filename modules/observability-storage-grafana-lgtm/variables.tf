@@ -16,9 +16,9 @@ variable "argocd" {
   default     = {}
 }
 
-# The name this cluster's telemetry is labelled with, on every metric, log line and span the
+# The name this cluster's telemetry is labelled with, on every log line and span the
 # collector produces. It is an environment's own fact and there is no defensible default: two
-# clusters both calling themselves "default" produce series that differ in nothing a query can see,
+# clusters both calling themselves "default" produce streams that differ in nothing a query can see,
 # and the mistake is only visible once both are being read side by side.
 variable "cluster_name" {
   type        = string
@@ -26,7 +26,7 @@ variable "cluster_name" {
 
   validation {
     condition     = length(var.cluster_name) > 0
-    error_message = "cluster_name must be set: it labels every metric, log line and span, and an empty value makes two environments indistinguishable once their data is read together."
+    error_message = "cluster_name must be set: it labels every log line and span, and an empty value makes two environments indistinguishable once their data is read together."
   }
 }
 
@@ -108,19 +108,6 @@ variable "object_storage" {
 # everything about writing elsewhere, at the one moment somebody is already thinking about it.
 variable "components" {
   type = object({
-    metrics = optional(object({
-      bucket    = string
-      retention = optional(string)
-      object_storage = optional(object({
-        endpoint       = string
-        region         = optional(string, "us-east-1")
-        secret_name    = optional(string)
-        access_key_key = optional(string, "ACCESS_KEY")
-        secret_key_key = optional(string, "SECRET_KEY")
-        insecure       = optional(bool, true)
-      }))
-    }))
-
     logs = optional(object({
       bucket    = string
       retention = optional(string)
@@ -151,17 +138,16 @@ variable "components" {
 
   validation {
     condition = length([
-      for c in [var.components.metrics, var.components.logs, var.components.traces] : c if c != null
+      for c in [var.components.logs, var.components.traces] : c if c != null
     ]) > 0
-    error_message = "components must carry at least one of metrics, logs or traces: with all three absent this module runs a collector with nowhere to write."
+    error_message = "components must carry at least one of logs or traces: with both absent this module runs a collector with nowhere to write."
   }
 
   validation {
     condition = alltrue([
       for signal, c in {
-        metrics = var.components.metrics
-        logs    = var.components.logs
-        traces  = var.components.traces
+        logs   = var.components.logs
+        traces = var.components.traces
       } : c == null || length(trimspace(try(c.bucket, ""))) > 0
     ])
     error_message = "every component must name a non-empty components.<signal>.bucket: a store is only reachable through the bucket it writes to, and there is no bucket set anywhere else for it to fall back on."
@@ -175,26 +161,23 @@ variable "components" {
   validation {
     condition = length(distinct([
       for signal, c in {
-        metrics = var.components.metrics
-        logs    = var.components.logs
-        traces  = var.components.traces
+        logs   = var.components.logs
+        traces = var.components.traces
       } : "${c.object_storage == null ? var.object_storage.endpoint : c.object_storage.endpoint}/${c.bucket}"
       if c != null
       ])) == length([
       for signal, c in {
-        metrics = var.components.metrics
-        logs    = var.components.logs
-        traces  = var.components.traces
+        logs   = var.components.logs
+        traces = var.components.traces
       } : signal
       if c != null
     ])
     error_message = format(
-      "two components name the same bucket at the same endpoint, and a bucket belongs to exactly one store. The endpoint-and-bucket pairs given were: %s. Give each of components.metrics.bucket, components.logs.bucket and components.traces.bucket a name of its own, or point one of them at its own object_storage.endpoint.",
+      "two components name the same bucket at the same endpoint, and a bucket belongs to exactly one store. The endpoint-and-bucket pairs given were: %s. Give components.logs.bucket and components.traces.bucket names of their own, or point one of them at its own object_storage.endpoint.",
       join(", ", [
         for signal, c in {
-          metrics = var.components.metrics
-          logs    = var.components.logs
-          traces  = var.components.traces
+          logs   = var.components.logs
+          traces = var.components.traces
         } : "${signal} => ${c.object_storage == null ? var.object_storage.endpoint : c.object_storage.endpoint}/${c.bucket}"
         if c != null
       ])
@@ -207,9 +190,8 @@ variable "components" {
   validation {
     condition = alltrue([
       for signal, c in {
-        metrics = var.components.metrics
-        logs    = var.components.logs
-        traces  = var.components.traces
+        logs   = var.components.logs
+        traces = var.components.traces
       } :
       c == null || c.object_storage == null ||
       can(regex("^[a-z0-9.-]+:[0-9]+$", try(c.object_storage.endpoint, "")))
@@ -219,7 +201,7 @@ variable "components" {
 
   validation {
     condition = alltrue([
-      for c in [var.components.metrics, var.components.logs, var.components.traces] :
+      for c in [var.components.logs, var.components.traces] :
       c == null || c.object_storage == null ||
       try(c.object_storage.access_key_key, "a") != try(c.object_storage.secret_key_key, "b")
     ])
@@ -228,7 +210,7 @@ variable "components" {
 
   validation {
     condition = alltrue([
-      for c in [var.components.metrics, var.components.logs, var.components.traces] :
+      for c in [var.components.logs, var.components.traces] :
       c == null || c.object_storage == null || c.object_storage.secret_name == null ||
       can(regex("^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$", coalesce(try(c.object_storage.secret_name, null), "x")))
     ])
@@ -237,10 +219,10 @@ variable "components" {
 
   validation {
     condition = alltrue([
-      for c in [var.components.metrics, var.components.logs, var.components.traces] :
+      for c in [var.components.logs, var.components.traces] :
       c == null || c.retention == null || can(regex("^[0-9]+[smh]$", coalesce(c.retention, "0h")))
     ])
-    error_message = "components.<signal>.retention must be a whole number of seconds, minutes or hours, e.g. \"720h\" — the three stores each spell retention differently and this is the one spelling all of them accept."
+    error_message = "components.<signal>.retention must be a whole number of seconds, minutes or hours, e.g. \"720h\" — the stores each spell retention differently and this is the one spelling both accept."
   }
 }
 
@@ -250,7 +232,7 @@ variable "components" {
 #
 #   default       what a component is kept for when it says nothing. A default and never a
 #                 ceiling: a component's own value overrides it, and a tenant's own value overrides
-#                 that. It exists so an environment writes its number once instead of three times,
+#                 that. It exists so an environment writes its number once instead of once per signal,
 #                 and the two levels below it are the ones every store already had.
 #
 #   unattributed  how long a write that carried no tenant header is kept. That tenant is this
@@ -274,7 +256,7 @@ variable "retention" {
       for d in [var.retention.default, var.retention.unattributed] :
       can(regex("^[0-9]+[smh]$", d))
     ])
-    error_message = "retention.default and retention.unattributed must be a whole number of seconds, minutes or hours, e.g. \"168h\" — the three stores each spell retention differently and this is the one spelling all of them accept."
+    error_message = "retention.default and retention.unattributed must be a whole number of seconds, minutes or hours, e.g. \"168h\" — the stores each spell retention differently and this is the one spelling both accept."
   }
 }
 
@@ -302,20 +284,9 @@ variable "gateway" {
 # a name absent from this map lands under its store's own limits — which are now a number somebody
 # chose rather than an unbounded default.
 #
-# One shape across three stores, which is possible only because the metrics store's chart is this
-# repository's own and could be written to match the other two rather than expressing the same idea
-# a third way. Every limit is optional; an omitted one leaves the store's own limit in place.
+# Every limit is optional; an omitted one leaves the store's own limit in place.
 variable "tenants" {
   type = map(object({
-    metrics = optional(object({
-      limits = optional(object({
-        ingestion_rate       = optional(number) # samples per second
-        ingestion_burst_size = optional(number) # samples
-        max_series           = optional(number) # active series held for this tenant
-        retention            = optional(string)
-      }), {})
-    }), {})
-
     logs = optional(object({
       limits = optional(object({
         ingestion_rate_mb       = optional(number) # MB per second
@@ -359,11 +330,11 @@ variable "tenants" {
   validation {
     condition = alltrue(flatten([
       for name, t in var.tenants : [
-        for d in [t.metrics.limits.retention, t.logs.limits.retention, t.traces.limits.retention] :
+        for d in [t.logs.limits.retention, t.traces.limits.retention] :
         d == null || can(regex("^[0-9]+[smh]$", coalesce(d, "0h")))
       ]
     ]))
-    error_message = "every tenants.<name>.<signal>.limits.retention must be a whole number of seconds, minutes or hours, e.g. \"168h\" — the three stores each spell retention differently and this is the one spelling all of them accept."
+    error_message = "every tenants.<name>.<signal>.limits.retention must be a whole number of seconds, minutes or hours, e.g. \"168h\" — the stores each spell retention differently and this is the one spelling both accept."
   }
 
   validation {
@@ -375,7 +346,7 @@ variable "tenants" {
   }
 }
 
-# What this module's *own* writes are labelled with. Scraped metrics and tailed log lines arrive
+# What this module's *own* writes are labelled with. Tailed log lines and cluster events arrive
 # with no request behind them and therefore no header to carry forward, so they are stamped with
 # this instead.
 #
@@ -384,34 +355,16 @@ variable "tenants" {
 # a single name for both would hide the second inside the first.
 variable "default_tenant" {
   type        = string
-  description = "The tenant scraped metrics and tailed logs are written as. Must be one of the tenants."
+  description = "The tenant tailed logs and cluster events are written as. Must be one of the tenants."
 
   validation {
     condition     = contains(keys(var.tenants), var.default_tenant)
-    error_message = "default_tenant must name one of the keys in tenants: this module's own scraping is written under it, and a name absent from the map would be collected under no ceiling at all."
+    error_message = "default_tenant must name one of the keys in tenants: this module's own log tailing is written under it, and a name absent from the map would be collected under no ceiling at all."
   }
 }
 
 # Pinned exactly, so an upgrade is a deliberate edit and a chart's values schema cannot change
 # underneath this module silently.
-variable "prometheus_operator_crds" {
-  type = object({
-    chart_version = optional(string, "31.0.1")
-  })
-  description = "The Prometheus-operator CRD bundle, which the collector reads scrape configuration from."
-  default     = {}
-}
-
-# The metrics store's chart is this repository's own, so what is pinned is the image rather than a
-# chart version — the chart's revision is git_repository.revision, like every other chart here.
-variable "mimir" {
-  type = object({
-    image_tag = optional(string, "3.2.0")
-  })
-  description = "The metrics store's image."
-  default     = {}
-}
-
 variable "loki" {
   type = object({
     chart_version = optional(string, "7.3.0")
@@ -434,15 +387,14 @@ variable "tempo" {
 # A per-component escape hatch, merged over what this module builds, and keyed by signal like
 # everything else here. **Merged one level deep**: a key present in both is merged when both sides
 # are maps and replaced otherwise, so `logs = { loki = { limits_config = {...} } }` replaces that
-# store's whole `loki` block, while `logs = { serviceMonitor = {...} }` sits beside it.
+# store's whole `loki` block, while `logs = { gateway = {...} }` sits beside it.
 #
-# It exists because three upstream charts move at their own pace and a values key this module does
+# It exists because upstream charts move at their own pace and a values key this module does
 # not model yet should not be a reason to edit this module. It is not the place to configure
 # anything the inputs above already decide — storage, retention, tenancy and exposure are inputs,
 # and setting one of them twice is how the two come to disagree.
 variable "values" {
   type = object({
-    metrics   = optional(any, {})
     logs      = optional(any, {})
     traces    = optional(any, {})
     collector = optional(any, {})
@@ -451,12 +403,12 @@ variable "values" {
   default     = {}
 }
 
-# Two of the charts this module renders live in this repository rather than in a chart registry —
-# the metrics store's, and the wrapper adding a route to the collector — so every environment
-# shipping this module must have this repository registered as a source in its Argo CD.
+# The wrapper adding a route to the collector lives in this repository rather than in a chart
+# registry, so every environment shipping this module must have this repository registered as a
+# source in its Argo CD.
 #
-# The paths are not inputs: this module knows where its own charts are, and an input for one would
-# be a knob whose only correct setting is the one already in locals.
+# The path is not an input: this module knows where the chart is, and an input for it would be a
+# knob whose only correct setting is the one already in locals.
 variable "git_repository" {
   type = object({
     url      = optional(string, "git@github.com:Delfimarime/kube-home-lab.git")

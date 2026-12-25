@@ -7,8 +7,8 @@
 [ADR 007](../../adr/007-modules-receive-credentials.md),
 [ADR 008](../../adr/008-postgresql-is-external.md),
 [ADR 010](../../adr/010-resources-delivered-via-chart.md),
-[ADR 016](../../adr/016-metrics-is-the-fourth-input.md),
 [ADR 022](../../adr/022-secrets-are-rendered-empty.md),
+[ADR 025](../../adr/025-a-workload-carries-its-tenant.md),
 [ADR 026](../../adr/026-roles-decide-the-operation-relationships-decide-the-resource.md),
 [ADR 027](../../adr/027-charts-are-first-class-artifacts.md),
 [ADR 028](../../adr/028-a-module-renders-the-network-policy-it-depends-on.md)
@@ -221,7 +221,7 @@ model = {
 # module is the text.
 model = { content = file("opl/lab.ts") }
 
-metrics = { enabled = true, tenant = "security" }
+tenant = "security"
 ```
 
 **`write_access_from` holds selectors, not module references.** The workloads it names are

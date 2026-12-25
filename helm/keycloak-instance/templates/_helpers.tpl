@@ -16,9 +16,8 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end -}}
 
 {{/*
-Labels every object carries. Deliberately not the tenant label — that one belongs on the Service
-the operator creates, and it is set through the resource's own serviceMonitor.labels rather than
-stamped here, because this chart does not own that Service.
+Labels every object carries. Deliberately not the tenant label — that one belongs on the pods the
+operator creates, and it is set through `podLabels` rather than stamped here.
 
 `app.kubernetes.io/version` is the *server's* version and is written only when one is known. The
 ordinary case is that it is not: leaving `image` empty is what lets the operator run the Keycloak

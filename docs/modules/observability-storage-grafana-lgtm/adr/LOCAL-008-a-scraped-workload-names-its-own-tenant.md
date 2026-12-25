@@ -5,6 +5,10 @@
 refines [LOCAL-001](LOCAL-001-grafana-lgtm-stack.md) and
 [ADR 017](../../../adr/017-stores-are-multi-tenant.md)
 
+> **Revised 2026-12-25.** Metrics are no longer collected
+> ([ADR 030](../../../adr/030-metrics-are-not-collected.md)). Mechanisms 2 and 3 stand for
+> logs, read from the pod label; mechanism 1 is gone.
+
 **A scraped workload names its own tenant in an `opentelemetry.io/tenant` label, and the collector
 routes the write on it.**
 

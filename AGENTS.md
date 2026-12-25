@@ -86,6 +86,22 @@ somebody chose to leave open, a trap worth naming before somebody steps in it.
   revision Argo CD tracks before the `ApplicationSet` points at the new path** — push, then
   `tofu apply`. The other order leaves every `Application` in `ComparisonError` until the push
   lands. This entry can go once that apply has happened in every environment.
+- **cert-manager and trust-manager left this repository on 2026-12-25, and the first `tofu apply`
+  after that deletes both from a cluster that ran the old shape**
+  ([ADR 029](docs/adr/029-the-certificate-controllers-are-external.md)). Their Applications drop out
+  of the `ApplicationSet`, and deleting an Application deletes what it deployed. Release them first,
+  with Argo CD's namespace in place of `argocd`:
+  `kubectl -n argocd patch applicationset certificate-management --type merge -p '{"spec":{"syncPolicy":{"preserveResourcesOnDeletion":true}}}'`,
+  then check that neither Application still lists a `resources-finalizer.argocd.argoproj.io`
+  finalizer, then apply. This entry can go once that apply has happened in every environment.
+- **Metrics left this repository on 2026-12-25, and the first `tofu apply` after that deletes the
+  metrics store and the Prometheus-operator CRDs**
+  ([ADR 030](docs/adr/030-metrics-are-not-collected.md)). Deleting the CRDs deletes every
+  `ServiceMonitor` in the cluster, whoever created it, so check for ones this repository does not own
+  first: `kubectl get servicemonitors,podmonitors -A`. The metrics bucket stays, for somebody to
+  empty by hand. The chart versions that dropped the metrics values must be at the revision Argo CD
+  tracks before the apply, for the same reason as the entry above about `helm/`. This entry can go
+  once that apply has happened in every environment.
 - **The relationship store cannot be exposed outside the cluster, and its permission language is
   not a way around that.** It has no authentication of its own by design, and the model describes
   the graph rather than who may call the API — there is no model you can write that limits who
@@ -126,12 +142,10 @@ somebody chose to leave open, a trap worth naming before somebody steps in it.
   reads working and writes refused for want of quorum. Replicating it needs four nodes or two
   independent deployments, and neither exists. Don't propose a StatefulSet with replicas as a
   fix — it buys nothing at this size and costs the RAM budget twice.
-- **Three things are unverified, and each would change a spec.** Check before implementing, not
+- **Two things are unverified, and each would change a spec.** Check before implementing, not
   after:
   - whether Alloy's `otelcol.auth.headers` accepts `from_context` and `default_value` at the
     pinned version — the chart wiring for [ADR 017](docs/adr/017-stores-are-multi-tenant.md) is
     confirmed by rendering, the component is not;
   - whether Traefik supports `tls.frontendValidation` on a listener — decides whether mTLS is
-    portable Gateway API or a Traefik `TLSOption`;
-  - whether Loki's and Tempo's charts expose per-tenant overrides — decides the shape
-    `mimir-monolithic` is written to match.
+    portable Gateway API or a Traefik `TLSOption`.

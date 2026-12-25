@@ -17,12 +17,6 @@ variable "gateway" {
   description = "The cluster's Gateway. Its namespace is what certificate Secrets are granted to."
 }
 
-variable "initial_deployment" {
-  type        = bool
-  description = "First apply of a metrics store: hold back every ServiceMonitor until the operator CRDs exist."
-  default     = false
-}
-
 variable "cert_manager" {
   type = object({
     domain    = string
@@ -46,29 +40,8 @@ variable "cert_manager" {
       name        = optional(string, "cert-ca-bundle")
       authorities = optional(list(string), ["server"])
     }), {})
-    # **Unset here on purpose, and every version pin below follows the same rule.** What each
-    # module installs is the module's own fact and is pinned there; a copy at this level would be
-    # a second place to change and the one that silently wins, because a value written here is
-    # passed down and overrides it. Set one only to make *this cluster* run something other than
-    # what the module pins.
-    chart_version = optional(string)
-    trust_manager = optional(object({
-      chart_version = optional(string)
-    }), {})
-
-    # Which tenant this unit's own telemetry is stored under. Unset means this cluster's own
-    # tenant, which is what certificate management is part of — it is here for the environment
-    # that splits its platform across tenants, not because anything needs it stated.
-    tenant = optional(string)
   })
-  description = "Certificate management: the domain it issues for, the certificates it issues, and the charts it installs."
-
-  validation {
-    condition = var.cert_manager.tenant == null || var.observability == null || contains(
-      keys(var.observability.tenants), coalesce(var.cert_manager.tenant, "x")
-    )
-    error_message = "cert_manager.tenant must name one of observability.tenants: a tenant the stores do not have is not rejected by anything downstream — its telemetry is simply collected as unattributed, which reads as data loss and is a typo."
-  }
+  description = "Certificate management: the domain it issues for and the certificates it issues. cert-manager and trust-manager must already be running."
 }
 
 variable "object_storage" {
@@ -167,8 +140,13 @@ variable "identity" {
     bootstrap_admin_secret_name = optional(string)
 
     # One release pins the operator's manifests and, by leaving `image` unset, the server build
-    # that goes with them. Unset here: the release the module pins. See
-    # `cert_manager.chart_version`.
+    # that goes with them.
+    #
+    # **Unset here on purpose, and every version pin below follows the same rule.** What each
+    # module installs is the module's own fact and is pinned there; a copy at this level would be
+    # a second place to change and the one that silently wins, because a value written here is
+    # passed down and overrides it. Set one only to make *this cluster* run something other than
+    # what the module pins.
     version = optional(string)
     image   = optional(string)
 
@@ -211,19 +189,6 @@ variable "observability" {
       insecure       = optional(bool, true)
     }))
     components = optional(object({
-      metrics = optional(object({
-        bucket    = string
-        retention = optional(string)
-        image_tag = optional(string) # unset: the image the module pins
-        object_storage = optional(object({
-          endpoint       = string
-          region         = optional(string, "us-east-1")
-          secret_name    = optional(string)
-          access_key_key = optional(string, "ACCESS_KEY")
-          secret_key_key = optional(string, "SECRET_KEY")
-          insecure       = optional(bool, true)
-        }))
-      }))
       logs = optional(object({
         bucket        = string
         retention     = optional(string)
@@ -256,14 +221,6 @@ variable "observability" {
       default      = optional(string, "168h")
     }), {})
     tenants = optional(map(object({
-      metrics = optional(object({
-        limits = optional(object({
-          ingestion_rate       = optional(number)
-          ingestion_burst_size = optional(number)
-          max_series           = optional(number)
-          retention            = optional(string)
-        }), {})
-      }), {})
       logs = optional(object({
         limits = optional(object({
           ingestion_rate_mb       = optional(number)
@@ -325,7 +282,7 @@ variable "observability" {
   default     = null
   validation {
     condition     = var.observability == null || contains(keys(var.observability.tenants), var.observability.default_tenant)
-    error_message = "observability.default_tenant must name one of observability.tenants: it is what this cluster's own scraping and log tailing are written as, and deriving it from map ordering is a rule obvious only to whoever wrote it."
+    error_message = "observability.default_tenant must name one of observability.tenants: it is what this cluster's own log tailing is written as, and deriving it from map ordering is a rule obvious only to whoever wrote it."
   }
 
   validation {

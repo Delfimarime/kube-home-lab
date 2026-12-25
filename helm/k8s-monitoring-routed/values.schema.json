@@ -77,18 +77,14 @@
       }
     },
     "routes": {
-      "description": "One rule per signal this environment actually stores, keyed by the signal names the OTLP specification itself defines - so a signal nothing here keeps gets a 404 from the Gateway rather than being accepted by the receiver and dropped afterwards. The three keys are closed: each becomes the path /v1/<signal>, and a fourth name would render a rule matching a path no client ever sends.",
+      "description": "One rule per signal this environment actually stores, keyed by the signal names the OTLP specification itself defines - so a signal nothing here keeps gets a 404 from the Gateway rather than being accepted by the receiver and dropped afterwards. The two keys are closed: each becomes the path /v1/<signal>, and a third name would render a rule matching a path no client ever sends.",
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "metrics",
         "logs",
         "traces"
       ],
       "properties": {
-        "metrics": {
-          "type": "boolean"
-        },
         "logs": {
           "type": "boolean"
         },

@@ -19,7 +19,7 @@ terraform {
 # module's business rather than the connection's.
 #
 # **This module reads; it does not collect and does not store.** What it renders is one console
-# over whichever of the three stores an environment switched on, and the addresses of those stores
+# over whichever of the stores an environment switched on, and the addresses of those stores
 # are inputs rather than anything this module discovers.
 #
 # `tofu init -backend=false` in this directory validates the module and exercises its `validation`

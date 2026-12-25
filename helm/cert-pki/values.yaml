@@ -55,7 +55,7 @@ authorities:
 #       renewBefore: 720h        # short, so the expiry metric describes the deployed cert
 #   storage:
 #     server:
-#       dnsNames: ["mimir.lab.internal"]
+#       dnsNames: ["storage.lab.internal"]
 #       duration: 8760h
 certificates: {}
 

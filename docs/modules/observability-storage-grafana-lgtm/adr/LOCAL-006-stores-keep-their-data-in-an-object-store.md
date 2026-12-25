@@ -5,6 +5,10 @@
 revised 2026-08-16 (the bucket and the endpoint moved to the component —
 [LOCAL-007](LOCAL-007-a-signal-is-its-own-configuration.md))
 
+> **Revised 2026-12-25.** Metrics are no longer collected
+> ([ADR 030](../../../adr/030-metrics-are-not-collected.md)). It holds for the two
+> stores that remain.
+
 **The three stores keep their data in S3-compatible object storage, one bucket each, and no store
 owns a volume.**
 

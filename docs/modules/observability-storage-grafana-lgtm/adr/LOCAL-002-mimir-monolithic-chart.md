@@ -1,6 +1,6 @@
 # LOCAL-002. Mimir runs monolithic, from a chart this repo authors
 
-**Status:** accepted · **Scope:** module — `observability-storage-grafana-lgtm` ·
+**Status:** superseded by [ADR 030](../../../adr/030-metrics-are-not-collected.md) · **Scope:** module — `observability-storage-grafana-lgtm` ·
 **Date:** 2026-08-12 · revised 2026-08-15 (multitenancy is on; the override surface conforms) ·
 revised 2026-08-16 (blocks go to object storage)
 

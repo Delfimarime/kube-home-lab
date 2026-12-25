@@ -11,6 +11,6 @@ module "resource_authorization" {
     namespaces = try(var.resource_authorization.model.namespaces, null)
   }
   write_access_from = var.resource_authorization.write_access_from
-  metrics           = local.metrics.resource_authorization
+  tenant            = local.tenants.resource_authorization
   git_repository    = var.git_repository
 }

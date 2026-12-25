@@ -10,9 +10,10 @@
 [ADR 010](../../adr/010-resources-delivered-via-chart.md),
 [ADR 011](../../adr/011-environments-are-clusters.md),
 [ADR 013](../../adr/013-roles-are-carried-in-the-token.md),
-[ADR 016](../../adr/016-metrics-is-the-fourth-input.md),
 [ADR 022](../../adr/022-secrets-are-rendered-empty.md),
-[ADR 027](../../adr/027-charts-are-first-class-artifacts.md)
+[ADR 025](../../adr/025-a-workload-carries-its-tenant.md),
+[ADR 027](../../adr/027-charts-are-first-class-artifacts.md),
+[ADR 030](../../adr/030-metrics-are-not-collected.md)
 
 ## Intent
 
@@ -85,26 +86,14 @@ renders a `Keycloak` resource the way this platform wants one. It renders:
   ([README § Assumptions](../../../README.md#assumptions)) and the operator does not speak it,
   so exactly one path in exists and this chart owns it.
 
-**Scraping is the operator's, not this chart's.** The `Keycloak` resource carries
-`spec.serviceMonitor`, so the instance chart renders no `ServiceMonitor` of its own — it sets a
-field ([ADR 004](../../adr/004-scrape-config-via-prometheus-crds.md),
-[ADR 016](../../adr/016-metrics-is-the-fourth-input.md)). **The field defaults to `true`**, which
-is the dangerous direction: on a cluster with no Prometheus CRDs an unset value fails the sync, so
-this module writes `metrics.enabled` into it explicitly and never omits it.
+**`spec.serviceMonitor.enabled` is written as `false` and never omitted.** Nothing here collects
+metrics ([ADR 030](../../adr/030-metrics-are-not-collected.md)), and the field defaults to `true` —
+so on a cluster with no Prometheus CRDs an unset value fails the sync.
 
-**The tenant label goes on the Service and on the pods**, as
-[ADR 025](../../adr/025-a-workload-carries-its-tenant.md) asks, and reaching both costs two
-non-obvious choices.
-
-The Service is labelled through **`spec.http.labels`** and not through `spec.serviceMonitor.labels`.
-The CRD documents both as "labels to be appended to the Service object" and only the first one is —
-the operator puts the second on the ServiceMonitor's own metadata, where nothing routes anything.
-A tenant written there fails silently: metrics keep flowing, into the wrong tenant.
-
-The pods are labelled through **`spec.unsupported.podTemplate`**, the only field that reaches them
-and one named the way it is on purpose. It is used anyway, because the alternative is an issuer
-whose metrics are attributed and whose *logs* — the record of who signed in, and from where — are
-not. The podTemplate is merged with the operator's, so this adds labels and replaces nothing.
+**The tenant label goes on the pods**, as [ADR 025](../../adr/025-a-workload-carries-its-tenant.md)
+asks, through **`spec.unsupported.podTemplate`** — the only field that reaches them and one named the
+way it is on purpose. It is used anyway, because the alternative is an issuer whose logs — the record
+of who signed in, and from where — are attributed to nobody in particular. The podTemplate is merged with the operator's, so this adds labels and replaces nothing.
 Upstream reserves the right to change the field; what breaks if they do is the log tenant, not the
 deployment.
 
@@ -168,7 +157,7 @@ gateway = {             # required in practice: an unreachable issuer is useless
 bootstrap_admin_secret_name = null   # null: rendered here, empty, keys in place
                                      # set:  an existing Secret, only read
 
-metrics = { enabled = false, tenant = "security" }   # derived at the root — ADR 024, ADR 025
+tenant = "security"   # whose logs these are; derived at the root — ADR 025
 ```
 
 **The realm is not an input, and `master` is why.** Keycloak ships exactly one realm and this
@@ -312,16 +301,14 @@ Feature: An issuer, and only an issuer
   it belongs in each consumer, or in prose.
 - **First start rebuilds the server image, then migrates the database**, and both sit on the
   critical path of the first sync — observed at 26.7.2, roughly forty seconds together.
-  `metrics-enabled` is a *build-time* option, so switching metrics on makes the container re-run
-  Quarkus augmentation before it serves anything; that cost returns on any later change to a
+  Quarkus augmentation runs before it serves anything; that cost returns on any later change to a
   build-time option, not on every restart. Liquibase then initialises the schema. Throughout,
   health reports `Keycloak Initialized: DOWN`, which is the probe working rather than a failure —
   and it is why a wave after this one would need the Argo CD health check the
   [Prerequisites](#prerequisites) describe.
 - **Two telemetry warnings on start are expected and mean nothing here.**
   `telemetry-resource-attributes` and `telemetry-service-name` are set by the operator and ignored
-  because no OpenTelemetry component is switched on. They are not a symptom of the metrics
-  configuration above, which runs through Micrometer on the management interface.
+  because no OpenTelemetry component is switched on.
 - **The bootstrap admin is a password nobody will rotate.** It is the break-glass route for when
   the realm is misconfigured, and it is a static credential outside the OIDC path. If it is kept
   — and it should be — it needs an owner.

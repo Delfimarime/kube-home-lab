@@ -147,8 +147,8 @@ superseded; ADRs 005, 006 and 007 were all revised in place on 2026-08-09, when 
 code.
 
 A supersession is not always total. Mark what was actually replaced —
-[ADR 016](../../../docs/adr/016-metrics-is-the-fourth-input.md) is listed as *"accepted, the root
-variable superseded by 24 and the one-field shape by 25"*, because the rest of it still stands.
+[ADR 010](../../../docs/adr/010-resources-delivered-via-chart.md) is listed as *"accepted, the
+chart-location clause superseded by 027"*, because the rest of it still stands.
 
 ## Where a decision does not go
 

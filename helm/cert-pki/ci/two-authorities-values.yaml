@@ -22,7 +22,7 @@ certificates:
   storage:
     server:
       dnsNames:
-        - mimir.lab.internal
+        - storage.lab.internal
       duration: 8760h
 
 trustBundle:

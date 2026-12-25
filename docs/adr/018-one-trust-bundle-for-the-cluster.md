@@ -83,7 +83,7 @@ consuming namespace somehow. Three ways were real:
 
 ## Consequences
 
-- **One more Deployment and one more CRD** in a repo that counts pods. It is the cost of
+- **One more Deployment and one more CRD** in a cluster that counts pods. It is the cost of
   choosing an internal authority rather than a public one; a publicly-trusted certificate would
   have needed neither.
 - **The bundle is load-bearing for identity.** With no backchannel split, a consumer reaches the
@@ -95,7 +95,9 @@ consuming namespace somehow. Three ways were real:
 - **Rotating the root is one edit with cluster-wide reach.** The bundle updates everywhere
   automatically, which is the benefit; every workload holding the old bundle in memory keeps it
   until restarted, which is the caveat.
-- **Sync order matters** inside the module that provisions it: the distributor uses cert-manager
-  to issue its own webhook certificate, so it syncs after it, and the bundle after both.
+- **The distributor has to exist first.** *Revised 2026-12-25:* this used to say sync order
+  mattered inside the module that provisioned both controllers. They are now prerequisites
+  ([ADR 029](029-the-certificate-controllers-are-external.md)), and that module declares only the
+  bundle.
 - **Reversible.** Removing it means documenting a ConfigMap per namespace, which is the option
   this decision rejected. Nothing else changes.

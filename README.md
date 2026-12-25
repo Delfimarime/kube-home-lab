@@ -14,6 +14,8 @@ already runs:
 - **k3s** — a tiny cluster; single node or a couple of them
 - **Argo CD** — its own, not shared. Everything here is applied by Argo CD, not `kubectl apply`
 - **Gateway API (Traefik)** — ingress is a `HTTPRoute`, never an `Ingress`
+- **cert-manager and trust-manager** — running, CRDs included; this repo declares certificates and
+  installs neither ([ADR 029](docs/adr/029-the-certificate-controllers-are-external.md))
 - **PostgreSQL** — reachable, described in that environment's var file
 - **`NetworkPolicy` enforcement** — k3s does this by default, through an embedded controller, and
   `--disable-network-policy` turns it off. The relationship store depends on it, and where nothing
@@ -30,8 +32,8 @@ Provision workload-facing platform services. Each environment ships the ones it 
 | --- | --- |
 | `certificate-management-cert-manager` | the lab's certificate authorities, and one trust bundle |
 | `object-storage-silo` | one S3-compatible endpoint the stores keep their data in |
-| `observability-storage-grafana-lgtm` | metrics, logs and traces — each independently switchable — collected and stored |
-| `observability-console-grafana` | one Grafana over whichever of the three is switched on |
+| `observability-storage-grafana-lgtm` | logs and traces — each independently switchable — collected and stored |
+| `observability-console-grafana` | one Grafana over whichever of the two is switched on |
 | `openid-connect-keycloak` | one OIDC issuer for the environment |
 | `resource-authorization-ory-keto` | whether a subject may act on a particular resource, for the applications that ask |
 
@@ -110,8 +112,8 @@ the name is genuinely swappable.
 Every consumer module takes the same three optional inputs, each defaulting to `null`:
 `gateway` (expose it), `database` (connect it), `oidc` (authenticate it). Credentials are
 passed as Secret references, never values — and a module needing a Secret names it and shows
-how to create it. A fourth input, `metrics`, is not a contract: it carries whether the cluster
-scrapes and which tenant this workload's telemetry belongs to, and the root derives both. The
+how to create it. A fourth input, `tenant`, is not a contract: it is which tenant this workload's
+logs belong to, and the root derives it. The
 shapes are in [the platform spec](docs/platform.md#contracts).
 
 Modules are wired by reference: a value one publishes and another consumes is

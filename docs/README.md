@@ -56,9 +56,9 @@ actually correct.
 
 | Spec | Covers |
 | --- | --- |
-| [platform](platform.md) | the domain model, the seven joints between modules, the contracts, environments |
+| [platform](platform.md) | the domain model, the six joints between modules, the contracts, environments |
 | [certificate-management-cert-manager](modules/certificate-management-cert-manager/README.md) | the lab's certificate authorities, its wildcard, its client certificate, its trust bundle |
-| [observability-storage-grafana-lgtm](modules/observability-storage-grafana-lgtm/README.md) | collecting metrics, logs and traces, storing them, and their tenants |
+| [observability-storage-grafana-lgtm](modules/observability-storage-grafana-lgtm/README.md) | collecting logs and traces, storing them, and their tenants |
 | [observability-console-grafana](modules/observability-console-grafana/README.md) | reading them — one Grafana, its roles and its alerting |
 | [object-storage-silo](modules/object-storage-silo/README.md) | one S3-compatible endpoint, for workloads whose supported backend is an object store |
 | [openid-connect-keycloak](modules/openid-connect-keycloak/README.md) | the OIDC issuer |
@@ -70,7 +70,7 @@ actually correct.
 
 | ADR | Decision | Status |
 | --- | --- | --- |
-| [004](adr/004-scrape-config-via-prometheus-crds.md) | Scrape config through Prometheus operator CRDs | accepted |
+| [004](adr/004-scrape-config-via-prometheus-crds.md) | Scrape config through Prometheus operator CRDs | superseded by 030 |
 | [005](adr/005-modules-are-applicationsets.md) | Modules are ApplicationSets, not Applications | accepted |
 | [006](adr/006-shared-gateway-input.md) | One `gateway` input shape | superseded by 7 |
 | [007](adr/007-modules-receive-credentials.md) | Module input contracts; providers publish addresses | accepted |
@@ -81,7 +81,7 @@ actually correct.
 | [013](adr/013-roles-are-carried-in-the-token.md) | Roles are `<SLUG>_<ROLE>`, carried in the token | accepted |
 | [014](adr/014-exposed-does-not-mean-authorized.md) | Exposed does not mean authorized | accepted |
 | [015](adr/015-units-are-wired-by-hand.md) | Units are wired by hand; no unit reads another's state | superseded by 20 |
-| [016](adr/016-metrics-is-the-fourth-input.md) | `metrics.enabled` is the fourth cross-module input | accepted, the root variable superseded by 24 and the one-field shape by 25 |
+| [016](adr/016-metrics-is-the-fourth-input.md) | `metrics.enabled` is the fourth cross-module input | superseded by 030 |
 | [017](adr/017-stores-are-multi-tenant.md) | The stores are multi-tenant; the caller names its tenant | accepted |
 | [018](adr/018-one-trust-bundle-for-the-cluster.md) | One trust bundle for the cluster, not a mount per workload | accepted |
 | [019](adr/019-the-tool-is-opentofu.md) | The tool is OpenTofu; "Terraform" means the language | accepted |
@@ -89,11 +89,13 @@ actually correct.
 | [021](adr/021-code-does-not-cite-documentation.md) | Code does not cite documentation | accepted |
 | [022](adr/022-secrets-are-rendered-empty.md) | A module renders the Secret it needs, empty, unless it is given one | accepted |
 | [023](adr/023-a-modules-opentofu-is-at-its-root.md) | A module's OpenTofu is at its root, not under `tofu/` | accepted, the chart's location superseded by 027 |
-| [024](adr/024-the-metrics-fact-is-derived.md) | The metrics fact is derived at the root, not declared | accepted |
+| [024](adr/024-the-metrics-fact-is-derived.md) | The metrics fact is derived at the root, not declared | superseded by 030 |
 | [025](adr/025-a-workload-carries-its-tenant.md) | A workload carries its tenant in `opentelemetry.io/tenant` | accepted |
 | [026](adr/026-roles-decide-the-operation-relationships-decide-the-resource.md) | Roles decide the operation, relationships decide the resource | accepted |
 | [027](adr/027-charts-are-first-class-artifacts.md) | Charts are first-class artifacts, published from the repository root | accepted |
 | [028](adr/028-a-module-renders-the-network-policy-it-depends-on.md) | A module renders the network policy its own guarantee depends on | accepted |
+| [029](adr/029-the-certificate-controllers-are-external.md) | cert-manager and trust-manager are external to this project | accepted |
+| [030](adr/030-metrics-are-not-collected.md) | Metrics are not collected | accepted |
 
 **Module-scoped** — reversing one changes nothing outside its module.
 
@@ -105,7 +107,7 @@ actually correct.
 | [keycloak LOCAL-002](modules/openid-connect-keycloak/adr/LOCAL-002-the-operator-comes-from-upstream-manifests.md) | The operator comes from upstream's manifests, pinned by tag | accepted |
 | [object-storage LOCAL-001](modules/object-storage-silo/adr/LOCAL-001-silo-single-node.md) | The object store is Silo, running single-node | accepted |
 | [observability-storage LOCAL-001](modules/observability-storage-grafana-lgtm/adr/LOCAL-001-grafana-lgtm-stack.md) | The Grafana stack, three single-binary components | accepted |
-| [observability-storage LOCAL-002](modules/observability-storage-grafana-lgtm/adr/LOCAL-002-mimir-monolithic-chart.md) | Mimir runs monolithic, from a chart this repo authors | accepted |
+| [observability-storage LOCAL-002](modules/observability-storage-grafana-lgtm/adr/LOCAL-002-mimir-monolithic-chart.md) | Mimir runs monolithic, from a chart this repo authors | superseded by ADR 030 |
 | [observability-storage LOCAL-003](modules/observability-storage-grafana-lgtm/adr/LOCAL-003-scrape-first-one-otlp-address.md) | Scrape first; one neutral address for the rest | accepted |
 | [observability-storage LOCAL-004](modules/observability-storage-grafana-lgtm/adr/LOCAL-004-storage-split-from-console.md) | Storage splits from the console; the receiver gets a route | accepted |
 | [observability-storage LOCAL-006](modules/observability-storage-grafana-lgtm/adr/LOCAL-006-stores-keep-their-data-in-an-object-store.md) | The three stores keep their data in an object store | accepted |

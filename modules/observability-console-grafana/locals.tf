@@ -6,7 +6,7 @@ locals {
   # The label a collector reads a workload's tenant from. Spelled out here rather than taken as an
   # input: the name is a platform contract, and an input for it would be a second place to spell it.
   tenant_label  = "opentelemetry.io/tenant"
-  tenant_labels = var.metrics.tenant == null ? {} : { (local.tenant_label) = var.metrics.tenant }
+  tenant_labels = var.tenant == null ? {} : { (local.tenant_label) = var.tenant }
 
   # Three credentials, one rule. A name was given, or this module renders a placeholder for it.
   # Both branches produce a name; only one produces an object. The third exists only when an issuer
@@ -62,29 +62,26 @@ locals {
   # must be registered with. null when nothing routes it.
   console_url = var.gateway == null ? null : "https://${var.gateway.hostname}"
 
-  # The three stores, keyed by the capability rather than by the product behind it. A datasource's
+  # The stores, keyed by the capability rather than by the product behind it. A datasource's
   # type follows from which address it is and is not an input: swapping a store means swapping it
   # for something speaking the same query API.
   stores = {
-    metrics = { type = "prometheus", url = var.metrics_url }
-    logs    = { type = "loki", url = var.logs_url }
-    traces  = { type = "tempo", url = var.traces_url }
+    logs   = { type = "loki", url = var.logs_url }
+    traces = { type = "tempo", url = var.traces_url }
   }
 
   present = { for name, store in local.stores : name => store if store.url != null }
 
   # **Grafana permits one default datasource per organization, not one per type.** Marking the
-  # default tenant's metrics, logs and traces all default is three defaults in one file, which
+  # default tenant's logs and traces both default is two defaults in one file, which
   # Grafana refuses whole — `Only one datasource per organization can be marked as default` — and it
-  # then starts with no provisioned datasources at all rather than with the two it did not object to.
+  # then starts with no provisioned datasources at all rather than with the one it did not object to.
   #
-  # Metrics where there are metrics, because that is what Explore opens on and what a dashboard
-  # panel with no datasource named falls back to; otherwise whichever store this environment does
-  # ship. The list is ordered, and at least one entry survives because at least one address is
-  # required.
-  default_store = [for name in ["metrics", "logs", "traces"] : name if contains(keys(local.present), name)][0]
+  # Logs where there are logs, otherwise traces. The list is ordered, and at least one entry
+  # survives because at least one address is required.
+  default_store = [for name in ["logs", "traces"] : name if contains(keys(local.present), name)][0]
 
-  # One identifier per store per tenant, computed for all three whether or not their address was
+  # One identifier per store per tenant, computed for both whether or not their address was
   # given: a correlation link names the identifier of the datasource at its far end, and the link
   # is what checks that end exists, not this map.
   uids = {
@@ -98,8 +95,8 @@ locals {
   # credential — which is why it sits in the provisioning file in the open. Grafana still requires
   # header *values* under secureJsonData, so that is where it goes.
   #
-  # **Each correlation link is conditional on both of its ends existing**, and both ends are two of
-  # the three addresses being non-null. Every link is wired within one tenant: a trace in one
+  # **Each correlation link is conditional on both of its ends existing**, and both ends are
+  # the two addresses being non-null. Every link is wired within one tenant: a trace in one
   # tenant cannot open logs in another, which is the cost of partitioning writes, paid on the read
   # side.
   datasources = flatten([
@@ -126,14 +123,6 @@ locals {
             httpHeaderName1 = "X-Scope-OrgID"
           },
 
-          # A point on a graph opens the trace it came from.
-          name == "metrics" && var.traces_url != null ? {
-            exemplarTraceIdDestinations = [{
-              name          = "trace_id"
-              datasourceUid = local.uids["traces"][tenant]
-            }]
-          } : {},
-
           # A log line opens its trace. The match is on the trace identifier carried beside the
           # line rather than on a pattern inside it, because a regular expression over log text
           # only works for whichever format happened to be tried.
@@ -156,17 +145,6 @@ locals {
               spanEndTimeShift   = "1h"
               filterByTraceID    = true
               filterBySpanID     = false
-            }
-          } : {},
-
-          # The service graph, and half of it is somebody else's job: the trace store's
-          # metrics-generator derives the request counters from spans as they arrive and writes
-          # them into the metrics store, and only when both are on. With no metrics address that
-          # half never happened either, so leaving this unset is what keeps the tab from offering
-          # a query nothing can answer.
-          name == "traces" && var.metrics_url != null ? {
-            serviceMap = {
-              datasourceUid = local.uids["metrics"][tenant]
             }
           } : {},
         )
@@ -345,17 +323,13 @@ locals {
       extraConfigmapMounts = local.trust_bundle_mounts
       admin                = local.admin_values
 
-      ingress        = { enabled = false }
-      route          = { main = local.route_main }
-      persistence    = { enabled = false }
-      serviceMonitor = { enabled = var.metrics.enabled }
+      ingress     = { enabled = false }
+      route       = { main = local.route_main }
+      persistence = { enabled = false }
 
-      # The tenant this workload's own telemetry belongs to, stated where the collector discovers
-      # it: on the Service its ServiceMonitor selects, and on the pod behind it because logs are
-      # discovered from pods and see no Service at all. Empty when no tenant was given, which
-      # collects this as the cluster's own.
+      # The tenant this workload's own logs belong to, on the pod because that is where logs are
+      # discovered. Empty when no tenant was given, which collects this as the cluster's own.
       podLabels = local.tenant_labels
-      service   = { labels = local.tenant_labels }
     },
 
     # A key given here replaces this module's whole value for that key. It is the setting nobody

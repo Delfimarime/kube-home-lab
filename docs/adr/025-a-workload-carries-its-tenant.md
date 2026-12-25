@@ -3,6 +3,11 @@
 **Status:** accepted · **Scope:** platform · **Date:** 2026-08-16 ·
 supersedes the one-field half of [ADR 016](016-metrics-is-the-fourth-input.md)
 
+> **Revised 2026-12-25.** Metrics are no longer collected
+> ([ADR 030](030-metrics-are-not-collected.md)). The label stays because logs route on it. It is
+> written on the pods only, the module input is `tenant` rather than `metrics.tenant`, and
+> everything below about Services and series is history.
+
 **A workload carries its tenant in an `opentelemetry.io/tenant` label on its Service and its pods.**
 
 ## Decision

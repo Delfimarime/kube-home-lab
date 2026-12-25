@@ -4,7 +4,6 @@
 gateway: null
 
 routes:
-  metrics: false
   logs: false
   traces: true
 

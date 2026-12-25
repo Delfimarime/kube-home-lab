@@ -8,10 +8,9 @@
 [ADR 007](../../adr/007-modules-receive-credentials.md),
 [ADR 010](../../adr/010-resources-delivered-via-chart.md),
 [ADR 014](../../adr/014-exposed-does-not-mean-authorized.md),
-[ADR 016](../../adr/016-metrics-is-the-fourth-input.md),
 [ADR 018](../../adr/018-one-trust-bundle-for-the-cluster.md),
-[ADR 025](../../adr/025-a-workload-carries-its-tenant.md),
-[ADR 027](../../adr/027-charts-are-first-class-artifacts.md)
+[ADR 027](../../adr/027-charts-are-first-class-artifacts.md),
+[ADR 029](../../adr/029-the-certificate-controllers-are-external.md)
 
 ## Intent
 
@@ -32,34 +31,17 @@ this module publishes is Secret names, which a listener references.
 ## Provisions
 
 One Argo CD `ApplicationSet` ([ADR 005](../../adr/005-modules-are-applicationsets.md)), whose
-`List` generator produces three Applications, all unconditional:
+`List` generator produces one Application, `cert-pki`, from a chart authored by this repo: the
+authorities, their certificates, the bundle and the grant.
 
-| Wave | Application | Chart | Provides |
-| --- | --- | --- | --- |
-| 0 | `cert-manager` | `cert-manager` (jetstack) | the controller, webhook, cainjector and CRDs |
-| 1 | `trust-manager` | `trust-manager` (jetstack) | the `Bundle` controller |
-| 2 | `cert-pki` | `cert-pki` — authored by this repo | the authorities, their certificates, the bundle, the grant |
+**cert-manager and trust-manager are prerequisites, not part of this**
+([ADR 029](../../adr/029-the-certificate-controllers-are-external.md)). This module declares
+objects of their kinds and installs neither — see [Prerequisites](#prerequisites).
 
 **Charts this repository publishes are at `helm/<chart>/`, not in this module's directory** — here
-that is [`helm/cert-pki`](../../../helm/cert-pki) at version `0.1.0`. A module renders against a
+that is [`helm/cert-pki`](../../../helm/cert-pki). A module renders against a
 chart's published values schema, and the chart's `Chart.yaml` version is what moves when that
 schema does, so **it may have consumers other than this one**. Check before editing it.
-
-**The waves are load-bearing**, for two different reasons. cert-manager's CRDs must exist before
-anything declares a `Certificate`. trust-manager issues its own webhook certificate *through*
-cert-manager, so it cannot start first. `ServerSideApply=true` is set on all three:
-cert-manager's CRDs exceed the 262144-byte `last-applied-configuration` annotation limit, and
-without it the first sync fails with an error that does not obviously say so. The chart installs
-them itself — the flag is `crds.enabled`, **which defaults to `false`**, and which replaced
-`installCRDs` at v1.15; the old name is still accepted and silently ignored, so a bump that
-missed the rename would install a controller with no types to reconcile.
-
-**All three land in one namespace, and that is not tidiness.** A `ClusterIssuer` resolves its CA
-Secret in cert-manager's `--cluster-resource-namespace`, and trust-manager reads a `Bundle`'s
-sources from its `--trust-namespace`, which defaults to `cert-manager`. Splitting the
-controllers from the authorities means setting both, and forgetting either produces a
-`ClusterIssuer` that never becomes ready and says only "secret not found". One namespace makes
-the first correct by default; the module sets both explicitly anyway.
 
 **`cert-pki` is the custom case** of [ADR 010](../../adr/010-resources-delivered-via-chart.md):
 there is no upstream chart for "this lab's authorities", so this repo authors one. It renders,
@@ -87,23 +69,19 @@ Plus one `Bundle` distributing the trusted authorities cluster-wide
 Gateway API requires a grant for. The platform's existing assumption —
 `allowedRoutes.namespaces.from: All` — governs route *attachment* and does not cover it.
 
-**Scraping.** When `metrics.enabled` is `true`, the chart's own `prometheus.servicemonitor`
-values are set, producing a `ServiceMonitor` the collector reads directly
-([ADR 004](../../adr/004-scrape-config-via-prometheus-crds.md),
-[ADR 016](../../adr/016-metrics-is-the-fourth-input.md)). cert-manager exposes
-`certmanager_certificate_expiration_timestamp_seconds` and
-`certmanager_certificate_ready_status`, which is the whole of this module's user interface —
-there is no console, and `cmctl status certificate` is the other half.
-
-**Tenancy.** `metrics.tenant` is written as an `opentelemetry.io/tenant` label on all three of this
-chart's workloads — the controller, the webhook and the cainjector — on their Services where the
-chart exposes service labels and on their pods either way, which is what routes their *logs* as well
-as their metrics ([ADR 025](../../adr/025-a-workload-carries-its-tenant.md)). trust-manager's chart
-exposes pod labels only, so its metrics are routed from the pod behind its Service. `null` leaves
-every workload unlabelled and their telemetry stored as the cluster's own; a tenant the stores do
-not have is not rejected here, and lands in `unattributed`.
-
 ## Prerequisites
+
+**cert-manager and trust-manager are already running, CRDs included**, and both are pointed at
+this module's `namespace`:
+
+| Controller | Setting | Must be |
+| --- | --- | --- |
+| cert-manager | `--cluster-resource-namespace` | `namespace` — a `ClusterIssuer` resolves its CA Secret there |
+| trust-manager | `--trust-namespace` | `namespace` — a `Bundle`'s sources are read from there |
+
+Both default to matching when the controllers are installed in `cert-manager` and `namespace` is
+left alone. Nothing here checks either: missing CRDs fail the `cert-pki` sync, and a mismatched
+namespace is a `ClusterIssuer` that never becomes ready and says only "secret not found".
 
 **The environment's Gateway needs two listeners, and this module provisions neither.** It
 provisions what they reference:
@@ -149,7 +127,7 @@ namespace = "cert-manager"      # where the authorities and their Secrets live
 certificates = {
   storage = {
     mode      = "mtls"          # a pair: server certificate + client certificate
-    dns_names = ["mimir.lab.internal"]
+    dns_names = ["storage.lab.internal"]
   }
   console = {}                  # mode defaults to "tls"; dns_names to ["console.lab.internal"]
 }
@@ -163,11 +141,6 @@ trust_bundle = {
 }
 
 gateway_namespace = null        # whose Gateway may reference these Secrets
-
-metrics = {
-  enabled = false   # derived at the root from whether a metrics store ships — ADR 024
-  tenant  = null    # which tenant this unit's telemetry is stored under; null: the cluster's own
-}
 ```
 
 **`domain` and `certificates` are the module.** Everything else is placement or a lifetime. A
@@ -200,16 +173,11 @@ issuer, which is the same fact as having no consumer inside this repository.
 **Almost none of it is written down per environment.** `domain` is the one value with no
 default, and everything else is derived from it: both authorities' common names, the wildcard, and
 each entry's `dns_names` and client subject. `namespace`, `default_certificate`, `authority`,
-`trust_bundle` and the chart pins stay at their defaults; `argocd.namespace`,
-`gateway_namespace` and `metrics` come from root variables, because they describe the cluster
-rather than this module. The root module is a pass-through — it composes nothing.
+and `trust_bundle` stay at their defaults; `argocd.namespace` and `gateway_namespace` come from
+root variables, because they describe the cluster rather than this module. The root module is a pass-through — it composes nothing.
 
-**The two chart pins are `cert_manager.chart_version` and `trust_manager.chart_version`**, and
-this is the only place either version is written. Setting one at the root would not add a second
-opinion, it would replace this one silently — so a pin is written here and set from a caller only
-to make *that* cluster run something other than what this module installs. `git_repository` is
-the last input, taken by every module that renders a chart out of this repository: which
-repository, and the revision Argo CD reads it at.
+`git_repository` is the last input, taken by every module that renders a chart out of this
+repository: which repository, and the revision Argo CD reads it at.
 
 ## Outputs
 
@@ -315,7 +283,7 @@ Feature: Certificates come from authorities this repository owns
   trust-distribution event.
 - **Nothing makes a consumer mount the bundle.** Distribution puts the ConfigMap in the
   namespace; the consumer's own chart has to reference it. A consumer that forgets fails
-  exactly as it would have with no trust-manager at all, and
+  exactly as it would have with no bundle at all, and
   [`observability-console-grafana`](../observability-console-grafana/README.md) is the one that
   fails today.
 - **`default`'s client certificate is shared, so revoking it is all or nothing**
@@ -323,19 +291,3 @@ Feature: Certificates come from authorities this repository owns
   every holder refreshed on the same afternoon. Giving a pusher its own `mtls` entry narrows
   that to one holder, and is the only reason to add one — per-client certificates are otherwise
   a distinction nothing in this stack reads.
-- **Three pods for a capability that is mostly one wildcard.** cert-manager, its webhook and
-  cainjector, plus trust-manager. The wildcard alone would not justify them; the client
-  certificates and [REQ-14](../../requirements.md)'s "not made by hand" do. Build the client
-  half first — it is the half that pays for the module.
-- **cainjector will fight Argo CD.** It rewrites `caBundle` on the validating and mutating
-  webhook configurations, which Argo CD sees as drift. The `ApplicationSet` template carries
-  `ignore_difference` on `.webhooks[]?.clientConfig.caBundle` for both kinds, together with
-  `RespectIgnoreDifferences=true` — without the second, the rule only hides the field from the
-  diff and a sync triggered by anything else still writes the empty value back, which breaks the
-  webhook and with it every certificate the cluster tries to issue. This is the one place in the
-  repository where that mechanism is needed for something other than a generated credential.
-- **The two vendor charts put the same switch in different places.** cert-manager's is
-  `prometheus.servicemonitor.enabled`; trust-manager's is
-  `app.metrics.service.servicemonitor.enabled`, and `app.webhook.service` exists but does not
-  take one. The values schema rejects the wrong path, which is the good case — a chart without
-  one would have accepted it silently. Render against the pinned chart before believing a key.

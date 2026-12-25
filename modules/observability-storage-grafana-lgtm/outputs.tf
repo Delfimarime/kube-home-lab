@@ -1,16 +1,11 @@
 output "otlp_endpoint" {
   value       = local.otlp_endpoint
-  description = "Host and port of the OTLP receiver, in-cluster. One listener for all three signals; the caller selects which by gRPC method. What cannot be scraped is pushed here."
+  description = "Host and port of the OTLP receiver, in-cluster. One listener for every signal; the caller selects which by gRPC method."
 }
 
 output "otlp_url" {
   value       = local.otlp_url
   description = "The OTLP receiver from outside the cluster, over HTTP — null unless a gateway was given. What may reach it is the listener's business, not this module's."
-}
-
-output "metrics_url" {
-  value       = local.metrics_url
-  description = "The metrics store, in-cluster, as a datasource address. null when this environment does not collect metrics."
 }
 
 output "logs_url" {

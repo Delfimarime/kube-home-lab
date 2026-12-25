@@ -193,13 +193,10 @@ variable "model" {
   }
 }
 
-variable "metrics" {
-  type = object({
-    enabled = optional(bool, false)
-    tenant  = optional(string)
-  })
-  default     = {}
-  description = "Whether the cluster scrapes, and which tenant this workload's telemetry belongs to."
+variable "tenant" {
+  type        = string
+  default     = null
+  description = "The tenant this workload's own logs belong to. null: the cluster's own."
 }
 
 # **There is no chart-version input.** The chart this module renders is this repository's, read

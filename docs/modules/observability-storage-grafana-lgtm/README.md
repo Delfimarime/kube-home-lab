@@ -3,30 +3,30 @@
 **Status:** implemented ·
 **Satisfies:** [REQ-02, REQ-06, REQ-09, REQ-10](../../requirements.md) ·
 **Decisions:** [LOCAL-001](adr/LOCAL-001-grafana-lgtm-stack.md),
-[LOCAL-002](adr/LOCAL-002-mimir-monolithic-chart.md),
 [LOCAL-003](adr/LOCAL-003-scrape-first-one-otlp-address.md),
 [LOCAL-004](adr/LOCAL-004-storage-split-from-console.md),
 [LOCAL-006](adr/LOCAL-006-stores-keep-their-data-in-an-object-store.md),
 [LOCAL-007](adr/LOCAL-007-a-signal-is-its-own-configuration.md),
 [LOCAL-008](adr/LOCAL-008-a-scraped-workload-names-its-own-tenant.md),
-[ADR 004](../../adr/004-scrape-config-via-prometheus-crds.md),
 [ADR 005](../../adr/005-modules-are-applicationsets.md),
 [ADR 007](../../adr/007-modules-receive-credentials.md),
 [ADR 010](../../adr/010-resources-delivered-via-chart.md),
 [ADR 014](../../adr/014-exposed-does-not-mean-authorized.md),
 [ADR 020](../../adr/020-one-root-module.md),
-[ADR 016](../../adr/016-metrics-is-the-fourth-input.md),
 [ADR 017](../../adr/017-stores-are-multi-tenant.md),
 [ADR 022](../../adr/022-secrets-are-rendered-empty.md),
 [ADR 025](../../adr/025-a-workload-carries-its-tenant.md),
-[ADR 027](../../adr/027-charts-are-first-class-artifacts.md)
+[ADR 027](../../adr/027-charts-are-first-class-artifacts.md),
+[ADR 030](../../adr/030-metrics-are-not-collected.md)
 
 ## Intent
 
-Collect whichever of metrics, logs and traces the environment wants, and store them — each of
-the three independently switchable and none of them required, using the Grafana stack so that
+Collect whichever of logs and traces the environment wants, and store them — each independently
+switchable and neither required, using the Grafana stack so that
 the correlation between them is the product's own feature rather than something assembled here
 ([LOCAL-001](adr/LOCAL-001-grafana-lgtm-stack.md)).
+
+**Metrics are not collected** ([ADR 030](../../adr/030-metrics-are-not-collected.md)).
 
 **This module is the write path and the stores. It is not the way you look at them.** Reading
 belongs to [`observability-console-grafana`](../observability-console-grafana/README.md), which
@@ -43,26 +43,23 @@ design.
 ## Provisions
 
 One Argo CD `ApplicationSet` ([ADR 005](../../adr/005-modules-are-applicationsets.md)), whose
-`List` generator produces up to eight Applications, of which **one** is unconditional:
+`List` generator produces up to five Applications, of which **one** is unconditional:
 
 | Wave | Application | Chart | Condition |
 | --- | --- | --- | --- |
 | 0 | `<name>` | `secret-template` — imported, see [ADR 022](../../adr/022-secrets-are-rendered-empty.md) | one per distinct storage credential this module renders — see below |
-| 0 | `prometheus-operator-crds` | `prometheus-operator-crds` (prometheus-community) | `components.metrics` is set |
-| 1 | `mimir` | `mimir-monolithic` — authored by this repo | `components.metrics` is set |
 | 1 | `loki` | `loki`, `deploymentMode: SingleBinary` | `components.logs` is set |
 | 1 | `tempo` | `tempo` — the monolithic chart, not `tempo-distributed` | `components.traces` is set |
 | 2 | `k8s-monitoring` | `k8s-monitoring-routed` — authored here, wrapping `k8s-monitoring` | always |
 
 **Charts this repository publishes are at `helm/<chart>/`, not in this module's directory** — here
-[`helm/mimir-monolithic`](../../../helm/mimir-monolithic) and
-[`helm/k8s-monitoring-routed`](../../../helm/k8s-monitoring-routed), both at version `0.1.0`. A
+[`helm/k8s-monitoring-routed`](../../../helm/k8s-monitoring-routed). A
 module renders against a chart's published values schema, and the chart's `Chart.yaml` version is
 what moves when that schema does, so **it may have consumers other than this one**. Check before
 editing it.
 
 **A component's presence is what ships it** ([LOCAL-007](adr/LOCAL-007-a-signal-is-its-own-configuration.md)).
-There is no `enable_metrics_support` and no sibling of it: the block that says where metrics land
+There is no `enable_logs_support` and no sibling of it: the block that says where logs land
 and how long they are kept is the same block whose absence means they are not collected. At
 least one must be present.
 
@@ -81,36 +78,20 @@ its own copy of this credential — and the second ApplicationSet to reach it is
 `already owned by another ApplicationSet controller`.
 
 **The waves are load-bearing.** A `List` generator has no inherent order, so the Applications
-carry `argocd.argoproj.io/sync-wave` annotations. The CRDs must exist before `k8s-monitoring`
-syncs, or Alloy's generated configuration references API types the cluster does not have. The
-CRD Application also sets `ServerSideApply=true`: the Prometheus operator CRDs exceed the
-262144-byte `last-applied-configuration` annotation limit, and without it the first sync fails
-with an error that does not obviously say so.
+carry `argocd.argoproj.io/sync-wave` annotations. The stores read their object store credential at
+start-up, so it has to exist before they do, and the collector writes to both.
 
 **The collector is unconditional, and gating it would break the others.** Nothing reaches *any*
-store without it, so tying it to one signal would silently disable the rest. Which *collectors*
+store without it, so tying it to one signal would silently disable the other. Which *collectors*
 it creates does follow the components — see below.
-
-**Mimir** runs as a single process, `-target=all`, with multitenancy on
-([ADR 017](../../adr/017-stores-are-multi-tenant.md)). There is no
-upstream monolithic chart and Grafana does not intend to write one, which is why this module
-ships its own ([LOCAL-002](adr/LOCAL-002-mimir-monolithic-chart.md)) — and because it is this
-repo's chart rather than somebody else's, its per-tenant override surface is shaped to match
-Loki's and Tempo's rather than being a third dialect.
 
 **Loki** and **Tempo** both have real single-binary charts — one pod each. Loki's `gateway`,
 `chunksCache` and `resultsCache` are switched off; they are the chart's defaults and pure
 overhead at this size.
 
-**All three stores declare their own scraping**, through their chart's `serviceMonitor` switch like
-every other workload here, whenever this module ships a metrics store. Loki's chart also rewrites the
-`cluster` label to its release name unless told otherwise, so `clusterLabelOverride` is set to
-`cluster_name` — without it this store's series would be the one place `cluster` names something
-other than the cluster.
-
-**No store owns a volume.** All three write their blocks, chunks and traces to buckets in the
+**No store owns a volume.** Both write their chunks and traces to buckets in the
 environment's object store ([LOCAL-006](adr/LOCAL-006-stores-keep-their-data-in-an-object-store.md)),
-which is what their vendors support and what the earlier filesystem backends were not. The
+which is what their vendor supports and what the earlier filesystem backends were not. The
 endpoint arrives as `var.object_storage` and is required; there is no filesystem fallback,
 because a fallback is what you get by forgetting an input and this one would be the unsupported
 configuration.
@@ -134,26 +115,16 @@ else is re-authored, and the upstream values dialect is unchanged.
 
 ### How telemetry arrives
 
-**Scraping is the default path, and it is the one that costs a workload nothing**
-([ADR 004](../../adr/004-scrape-config-via-prometheus-crds.md),
-[LOCAL-003](adr/LOCAL-003-scrape-first-one-otlp-address.md)). The three signals do not arrive
-the same way, and only one of them needs an address:
+**Logs cost a workload nothing, and only traces need an address**
+([LOCAL-003](adr/LOCAL-003-scrape-first-one-otlp-address.md)):
 
 | Signal | How it arrives | What the workload configures |
 | --- | --- | --- |
-| **metrics** | **scraped** — Alloy discovers `ServiceMonitor`/`PodMonitor`, pulls `/metrics`, remote-writes to Mimir | `serviceMonitor.enabled: true`, and nothing else |
 | **logs** | **tailed** — `alloy-logs` reads container stdout from the node filesystem | nothing at all |
 | **traces** | **pushed** — OTLP to the receiver | the endpoint |
 
-Traces are the exception because there is no alternative: a span cannot be scraped, it exists
-only when the application emits it. So `otlp_endpoint` serves traces, plus the case of an
-application instrumented with an OTel SDK that exposes no `/metrics` at all.
-
-`annotationAutodiscovery` is **off**. It is a second discovery mechanism —
-`prometheus.io/scrape` annotations — and ADR 004 already picked one. Running both means a
-target can be declared in two places, scraped twice, and authoritative in neither. Workloads
-with no chart of their own still get a hand-written `ServiceMonitor` from the module that owns
-them, exactly as ADR 004 anticipated.
+Traces are the exception because there is no alternative: a span exists only when the application
+emits it. The receiver also accepts logs an application pushes itself.
 
 **The collector scales with the components.** Which Alloy collectors exist is derived from which
 features are on. This is what keeps the module proportionate on a two-node cluster
@@ -161,16 +132,11 @@ features are on. This is what keeps the module proportionate on a two-node clust
 
 | Shipped | Feature enabled | Collector | Pods on two nodes |
 | --- | --- | --- | --- |
-| `components.metrics` | `clusterMetrics`, `prometheusOperatorObjects` | `alloy-metrics` | 1 |
 | `components.logs` | `podLogsViaLoki`, `clusterEvents` | `alloy-logs` (DaemonSet), `alloy-singleton` | 3 |
 | *(none — always)* | `applicationObservability` | `alloy-receiver` | 1 |
 
-`alloy-receiver` is unconditional because OTLP carries all three signals over one listener.
-Gating it on `components.traces` would leave `otlp_endpoint` with nothing to point at on a
-metrics-only environment.
-
-`kube-state-metrics` and `node-exporter` arrive with `clusterMetrics`, so they follow the
-metrics component rather than being a side effect of whichever store was chosen.
+`alloy-receiver` is unconditional because OTLP carries both signals over one listener. Gating it on
+`components.traces` would leave `otlp_endpoint` with nothing to point at on a logs-only environment.
 
 **At the pinned version the collectors are declared, not inferred.** `k8s-monitoring` 4.4.0 takes
 `collectors` as an explicit map and `destinations` as a map keyed by name; earlier versions
@@ -182,14 +148,14 @@ one more place a version bump can change the meaning of unchanged values.
 values line, not an extra object. The in-cluster endpoint is therefore
 `otlp.<namespace>.svc.cluster.local:4317` and names a protocol rather than a product. One
 listener serves everything: **4317** is OTLP/gRPC, **4318** is OTLP/HTTP, and on both the
-signal is selected by the caller — by gRPC method, or by path (`/v1/traces`, `/v1/metrics`,
+signal is selected by the caller — by gRPC method, or by path (`/v1/traces`,
 `/v1/logs`).
 
 ### Tenancy
 
-**All three stores run multi-tenant, and the tenant comes from the caller**
+**Both stores run multi-tenant, and the tenant comes from the caller**
 ([ADR 017](../../adr/017-stores-are-multi-tenant.md)). `X-Scope-OrgID` is mandatory
-on every read and write — `multitenancy_enabled` in Mimir and Tempo, `auth_enabled` in Loki,
+on every read and write — `multitenancy_enabled` in Tempo, `auth_enabled` in Loki,
 which enables *tenancy* and not authentication despite its name.
 
 **Nothing validates the header.** A caller states its tenant and is believed. This is not
@@ -203,41 +169,35 @@ not.** The chart's destinations split in three, and each feature selects the one
 
 | Path | Destination | Tenant |
 | --- | --- | --- |
-| operator objects — `ServiceMonitor`, `PodMonitor` — and tailed pod logs | `router`, fanning out to one `prometheus` / `loki` destination per tenant | from the workload's `opentelemetry.io/tenant` label |
-| cluster metrics, the exporters, cluster events | `prometheus` / `loki` for `default_tenant` | static: they describe the cluster, not a workload |
+| tailed pod logs | `router`, fanning out to one `loki` destination per tenant | from the workload's `opentelemetry.io/tenant` label |
+| cluster events | `loki` for `default_tenant` | static: they describe the cluster, not a workload |
 | anything pushed to the receiver | `custom`, `ecosystem: otlp` | propagated from the request |
 
 **This module's own workloads are collected as `telemetry-storage`**, a tenant it stamps on the
-three stores itself and that `var.tenants` refuses a caller for — the same standing as
+stores itself and that `var.tenants` refuses a caller for — the same standing as
 `unattributed`. Both are published as `reserved_tenants` so the console builds a datasource for
-each. It holds each store's own `/metrics` and container logs; kube-state-metrics' and the node
-exporter's view of the same pods is cluster-wide and stays with `default_tenant`, so a storage
-health dashboard spans two datasources.
+each. It holds each store's container logs; cluster events about the same pods stay with
+`default_tenant`.
 
-**A scraped workload names its own tenant in a label**
-([LOCAL-008](adr/LOCAL-008-a-scraped-workload-names-its-own-tenant.md)): two relabel rules copy
-`opentelemetry.io/tenant` off the Service, or off the pod where the Service does not carry it, onto
-the series as `tenant`; one router per label-based pipeline matches it against the tenants in
-`var.tenants` and writes through that tenant's own client. A label naming a tenant this environment
-does not have lands in `unattributed`; no label at all lands in `default_tenant`. Logs are discovered
-from pods and see no Service at all, so a tenant written only on a Service routes metrics and not
-logs.
+**A tailed workload names its own tenant in a label**
+([LOCAL-008](adr/LOCAL-008-a-scraped-workload-names-its-own-tenant.md)): `opentelemetry.io/tenant`
+on its pods becomes a `tenant` label on its log lines, and one router matches that against the tenants
+in `var.tenants` and writes through that tenant's own client. A label naming a tenant this environment
+does not have lands in `unattributed`; no label at all lands in `default_tenant`. A label on the
+Service does nothing.
 
-The cost is one write client per tenant per signal, each with its own queue and WAL, in the one
-`alloy-metrics` and the one `alloy-logs`.
+The cost is one write client per tenant, each with its own queue, in `alloy-logs`.
 
 The pushed side declares one `otelcol.exporter.otlphttp` per store, each carrying an
 `otelcol.auth.headers` handler that reads `X-Scope-OrgID` from the incoming request and re-emits
 it — so a workload's choice survives the hop. The receiver is told to keep request metadata
 through `applicationObservability.receivers.otlp.{grpc,http}.includeMetadata`.
 
-The scrape path reaches the same place from the other end: no request exists to carry a header, so
-the tenant comes off the workload as a label and the router chooses which `prometheus.remote_write`
-or `loki.write` client — and therefore which fixed `X-Scope-OrgID` — the write goes through
-([ADR 017](../../adr/017-stores-are-multi-tenant.md),
-[LOCAL-008](adr/LOCAL-008-a-scraped-workload-names-its-own-tenant.md)).
+The tailed path reaches the same place from the other end: no request exists to carry a header, so
+the tenant comes off the pod as a label and the router chooses which `loki.write` client — and
+therefore which fixed `X-Scope-OrgID` — the write goes through.
 
-**A write with no header — or a scrape whose label names a tenant that does not exist — lands in
+**A write with no header — or a workload whose label names a tenant that does not exist — lands in
 `unattributed`.** That tenant is never one of the configured ones and carries a short retention. It exists because the alternative is worse: Alloy answers
 `200` and the store rejects the write afterwards, so a forgotten header silently loses data.
 An `unattributed` tenant filling up says who forgot.
@@ -273,7 +233,6 @@ which is now a reason not to switch them, and not merely the choice
 
 | Signal | Limits under `var.tenants` | Applied by |
 | --- | --- | --- |
-| metrics | ingestion rate, series, retention | Mimir runtime overrides |
 | logs | ingestion rate, stream limits, retention | Loki runtime `overrides` |
 | traces | ingestion rate, retention | Tempo per-tenant overrides |
 
@@ -281,13 +240,13 @@ which is now a reason not to switch them, and not merely the choice
 
 **Three levels, and only the top one is this module's invention.** Every store already has a
 global limit and a per-tenant override above it; the third level exists so an environment writes
-its number once rather than three times
+its number once rather than per signal
 ([LOCAL-007](adr/LOCAL-007-a-signal-is-its-own-configuration.md)).
 
 | Level | Set in | Lands in |
 | --- | --- | --- |
 | cross-signal default | `retention.default` | nothing directly — it is what a component inherits |
-| per store | `components.<signal>.retention` | Mimir `compactor_blocks_retention_period`, Loki `limits_config.retention_period`, Tempo `compaction.block_retention` |
+| per store | `components.<signal>.retention` | Loki `limits_config.retention_period`, Tempo `compaction.block_retention` |
 | per tenant | `tenants.<t>.<signal>.limits.retention` | each store's per-tenant overrides |
 
 A tenant the map does not name gets its store's own limit, which is the component's value rather
@@ -302,7 +261,7 @@ module writes an override for without being asked.
 
 **Loki deletes nothing without its compactor**, whichever level set the number.
 `limits_config.retention_period` is a declaration and `compactor.retention_enabled` is what
-enforces it, so the module sets both and two of these three levels would otherwise be decorative.
+enforces it, so the module sets both and these levels would otherwise be decorative.
 
 ### Exposure
 
@@ -312,7 +271,6 @@ enabled signal:
 
 | Rule | Exists when | Backend |
 | --- | --- | --- |
-| `PathPrefix: /v1/metrics` | `components.metrics` is set | `otlp:4318` |
 | `PathPrefix: /v1/logs` | `components.logs` is set | `otlp:4318` |
 | `PathPrefix: /v1/traces` | `components.traces` is set | `otlp:4318` |
 
@@ -327,7 +285,7 @@ a distinction living a layer down. `/v1/traces` is where the OTLP/HTTP specifica
 the distinction, so the route surface matches the flags exactly, and pushing a signal this
 environment does not store gets a `404` rather than a silent drop.
 
-**No store is ever routed.** Mimir, Loki and Tempo are reachable only from inside the cluster,
+**No store is ever routed.** Loki and Tempo are reachable only from inside the cluster,
 whatever `gateway` is set to.
 
 **Authorization is the listener's, and `gateway.section_name` is how this module asks for it**
@@ -352,14 +310,7 @@ decides where the write lands, and the two are deliberately unrelated
 The module publishes an address per store it actually runs, and
 [`observability-console-grafana`](../observability-console-grafana/README.md) builds a
 datasource from each. Which correlation links Grafana gets is derived there, from which of the
-three addresses is non-null.
-
-One half of that wiring lives here, because it is a store's own configuration rather than a
-datasource's: **Tempo's `metrics-generator` is enabled only when metrics and traces are both
-on**, remote-writing `traces_service_graph_request_total` and its siblings into Mimir. With
-metrics off it stays disabled, so the console has no Service Graph tab offering a query nothing
-can answer. That is a genuine dent in [REQ-02](../../requirements.md) — the signals stay
-independent, but the best feature spans two of them — and it is recorded rather than discovered.
+addresses is non-null.
 
 ## Prerequisites
 
@@ -383,7 +334,7 @@ kubectl patch secret telemetry-object-storage-credentials -n telemetry \
                           --arg s "$(printf %s "$SECRET_KEY" | base64)" \
                           '{data:{ACCESS_KEY:$a,SECRET_KEY:$s}}')"
 
-kubectl rollout restart statefulset/mimir statefulset/loki statefulset/tempo -n observability
+kubectl rollout restart statefulset/loki statefulset/tempo -n observability
 ```
 
 The key names are `object_storage.access_key_key` and `secret_key_key`, which default to what
@@ -396,7 +347,7 @@ one, and the second one is not the same value.
 **It must be the same value the object store was given**, and nothing checks that it is. Two
 copies of one credential, filled in by hand, drifting independently: that is what having no
 secret manager costs ([platform scope](../../platform.md#scope)), and the symptom of getting it
-wrong is every write returning `403` while all three stores look healthy.
+wrong is every write returning `403` while both stores look healthy.
 
 ## Inputs
 
@@ -417,12 +368,9 @@ retention = {                    # the defaults every component inherits
 }
 
 components = {                   # at least one; presence is what ships the store
-  metrics = {
-    bucket    = "mimir"                   # required; no default, and no global equivalent
-    retention = "720h"                    # optional → retention.default
-  }
   logs = {
-    bucket = "loki"
+    bucket    = "loki"                    # required; no default, and no global equivalent
+    retention = "720h"                    # optional → retention.default
   }
   traces = {
     bucket = "tempo"
@@ -440,7 +388,6 @@ gateway = null   # exposes the OTLP receiver; no store is ever routed
 
 tenants = {                      # at least one; limits and retention per signal
   lab = {
-    metrics = { limits = { ingestion_rate = 25000, retention = "168h" } }
     logs    = { limits = { ingestion_rate_mb = 4, retention = "168h" } }
     traces  = { limits = { retention = "168h" } }
   }
@@ -449,13 +396,13 @@ tenants = {                      # at least one; limits and retention per signal
 default_tenant = "lab"           # what the cluster's own collection is written as, and what an
                                  # unlabelled workload's telemetry falls back to
 
-cluster_name = "lab"             # required; every series and every log line is labelled with it
+cluster_name = "lab"             # required; every log line and span is labelled with it
 ```
 
 Plus a namespace, chart versions, and a per-component values override.
 
 **`cluster_name` is required and has no default.** `k8s-monitoring` refuses to render without it,
-and rightly: it labels every series and every log line the collector produces, so a wrong value is
+and rightly: it labels every log line and span the collector produces, so a wrong value is
 not a failure but a mislabelling that survives in the data long after it is corrected. Deriving
 one from the namespace or the environment would be inventing an identity for telemetry that
 outlives this cluster.
@@ -464,7 +411,7 @@ outlives this cluster.
 ([LOCAL-007](adr/LOCAL-007-a-signal-is-its-own-configuration.md)). Where a signal lands, how long
 it is kept, and whether it is collected at all are one input rather than four, and the pair that
 could disagree — a flag set true while the bucket it needs is unnamed — is not expressible. At
-least one component must be present; that is the only validation the three booleans used to
+least one component must be present; that is the only validation the per-signal booleans used to
 carry.
 
 **`bucket` is required and has no global equivalent.** It is a field of the component, not of
@@ -497,8 +444,8 @@ nothing — three levels, of which the lower two are the ones every store alread
 module runs out of first and retention is only one of the two things that decide when.
 
 **`default_tenant` is not a fallback for callers.** It is what the cluster's own collection
-carries — cluster metrics, the exporters, cluster events — and where a scraped workload's telemetry
-lands when the workload names no tenant at all
+carries — cluster events — and where a tailed workload's logs
+land when the workload names no tenant at all
 ([LOCAL-008](adr/LOCAL-008-a-scraped-workload-names-its-own-tenant.md)). A push that omits the header
 gets `unattributed`, and so does a workload whose label names a tenant not in `tenants`; both are a
 different thing on purpose — one is telemetry nobody had to label, the other is telemetry somebody
@@ -540,45 +487,30 @@ store module's input, where the volume actually is.
 
 **Each store's version is pinned separately**, and these are the only places those versions are
 written — a value set at the root would not add a second opinion, it would replace this one
-silently. `loki.chart_version` and `tempo.chart_version` pin upstream charts. **Mimir's is
-`mimir.image_tag` and not a chart version**, because the chart is this repository's own and its
-`version` describes the packaging rather than the server; what decides which Mimir runs is the
-image. Set one only to make *this* cluster run something other than what this module installs.
+silently. `loki.chart_version` and `tempo.chart_version` pin upstream charts. Set one only to make
+*this* cluster run something other than what this module installs.
 
-Plus three more inputs no environment normally writes: `prometheus_operator_crds.chart_version`,
-the CRD bundle the collector reads scrape configuration from; `argocd.namespace`, where the
-`ApplicationSet` object goes; and `git_repository` — this repository and the revision Argo CD
-reads its charts at, which every module rendering one of them takes. This module renders two, so
-it is always consulted.
+Plus two more inputs no environment normally writes: `argocd.namespace`, where the `ApplicationSet`
+object goes; and `git_repository` — this repository and the revision Argo CD reads its charts at.
 
 ## Outputs
 
 | Output | Used by |
 | --- | --- |
-| `otlp_endpoint` | in-cluster workloads exporting traces, and OTel-SDK workloads with no `/metrics` |
+| `otlp_endpoint` | in-cluster workloads exporting traces, or pushing their own logs |
 | `otlp_url` | the same, from outside the cluster — `null` unless `gateway` is set |
-| `metrics_url` | the console, as a datasource — `null` unless metrics are on |
 | `logs_url` | the console, as a datasource — `null` unless logs are on |
 | `traces_url` | the console, as a datasource — `null` unless traces are on |
 | `object_storage_secret_names` | the operator, to know what to fill in — one entry per shipped signal |
 | `reserved_tenants` | the console, to build a datasource for each tenant this module writes itself |
 
 **The Secret names are a map rather than a name**, because a component may write somewhere else
-and take its own credential with it. One string could describe three stores only while they
-shared one; it cannot now, and a map that usually holds the same value three times is honest
+and take its own credential with it. One string could describe both stores only while they
+shared one; it cannot now, and a map that usually holds the same value twice is honest
 where a single name would be a guess.
 
-**There is no `metrics.enabled` output.** Whether an environment scrapes is decided by whether it
-ships a metrics store, which this module reads as `components.metrics` and every other module is
-told as `metrics.enabled` — derived once in the root module, not declared anywhere
-([ADR 024](../../adr/024-the-metrics-fact-is-derived.md),
-[ADR 016](../../adr/016-metrics-is-the-fourth-input.md),
-[ADR 020](../../adr/020-one-root-module.md)). The derivation belongs to the root because it is the
-root that knows which other modules exist; publishing it here would invite a consumer to read it
-out of this module, which is the wrong direction.
-
-**The three store addresses are the console's whole input, and they are nullable on purpose.**
-Handing the console three booleans instead would let "metrics are on" and "there is a Mimir to
+**The two store addresses are the console's whole input, and they are nullable on purpose.**
+Handing the console booleans instead would let "logs are on" and "there is a Loki to
 point at" disagree; an address that is either a URL or `null` cannot. No output, and no output's
 *value*, names a product.
 
@@ -592,7 +524,8 @@ them owns one any more. `OBS-01` is retired as of
 [LOCAL-007](adr/LOCAL-007-a-signal-is-its-own-configuration.md): it asserted that all three
 `enable_*_support` flags being false fails and names them, and no such input exists. Every other
 scenario below asserts exactly what it always did and only states its *given* differently, so
-those keep their numbers.
+those keep their numbers. `OBS-06`, `OBS-16` and `OBS-22` are retired as of
+[ADR 030](../../adr/030-metrics-are-not-collected.md): they asserted scraping and the service graph.
 
 ```gherkin
 Feature: Telemetry is collected and stored, independently per signal
@@ -605,7 +538,7 @@ Feature: Telemetry is collected and stored, independently per signal
 
   @plan
   Scenario: [OBS-31] A shipped signal names its own bucket, and only its own
-    Given components.metrics is set with no bucket
+    Given components.logs is set with no bucket
     When tofu plan runs
     Then it fails, naming the component and bucket
      And no input at any level sets a bucket for every store at once
@@ -659,16 +592,7 @@ Feature: Telemetry is collected and stored, independently per signal
     When Applications in the namespace are listed
     Then two secret-template Applications exist
      And they render <namespace>-object-storage-credentials and <namespace>-traces-object-storage-credentials
-     And every other component reads the first of them
-
-  @cluster
-  Scenario: [OBS-06] Scraping needs no address and no conversion
-    Given components.metrics is set
-     And a workload's chart sets serviceMonitor.enabled to true
-    When that chart is applied
-    Then Alloy discovers the ServiceMonitor directly, with no conversion step
-     And the target's series arrive in Mimir
-     And the workload was given no endpoint of any kind
+     And components.logs reads the first of them
 
   @plan
   Scenario: [OBS-08] The published address names no product
@@ -678,16 +602,16 @@ Feature: Telemetry is collected and stored, independently per signal
 
   @cluster
   Scenario: [OBS-09] The collector costs only what is switched on
-    Given only components.metrics is set
+    Given only components.traces is set
     When Alloy workloads in the namespace are listed
-    Then alloy-metrics and alloy-receiver exist
+    Then alloy-receiver exists
      And no alloy-logs DaemonSet and no alloy-singleton exist
 
   @cluster
   Scenario: [OBS-27] No store owns a volume
-    Given all three components are set
+    Given both components are set
     When PersistentVolumeClaims in the namespace are listed
-    Then none belongs to Mimir, Loki or Tempo
+    Then none belongs to Loki or Tempo
      And each store's data is in its own bucket
 
   @cluster
@@ -703,34 +627,27 @@ Feature: Telemetry is collected and stored, independently per signal
      And only the logs bucket exists
     When the module is applied and a log line is tailed
     Then it arrives in Loki
-     And nothing attempted to reach the metrics or traces buckets
+     And nothing attempted to reach the traces bucket
 
   @cluster
-  Scenario: [OBS-15] One address ingests every signal that cannot be scraped
-    Given all three components are set
+  Scenario: [OBS-15] One address ingests every pushed signal
+    Given both components are set
      And a workload configured only with otlp_endpoint
-    When it exports traces, metrics and logs over OTLP
-    Then each arrives in Tempo, Mimir and Loki respectively
-
-  @cluster
-  Scenario: [OBS-16] The service graph is populated by real traffic
-    Given the module is applied with metrics and traces enabled
-     And a workload exporting spans to otlp_endpoint has served requests
-    When Mimir is queried for traces_service_graph_request_total
-    Then a series exists naming that workload
+    When it exports traces and logs over OTLP
+    Then each arrives in Tempo and Loki respectively
 
   @cluster
   Scenario: [OBS-17] Only the switched-on stores exist
     Given only components.logs is set
     When Applications in the namespace are listed
     Then a loki Application exists
-     And no mimir Application and no tempo Application exist
+     And no tempo Application exists
 
   @cluster
   Scenario: [OBS-18] No store is ever reachable from outside
     Given a gateway is supplied
     When HTTPRoutes in the namespace are listed
-    Then none of them addresses Mimir, Loki or Tempo
+    Then none of them addresses Loki or Tempo
 
   @cluster
   Scenario Outline: [OBS-19] Each switched-on signal gets an external path, and no other
@@ -741,8 +658,8 @@ Feature: Telemetry is collected and stored, independently per signal
 
     Examples:
       | component          | path        | outcome                  |
-      | components.metrics | /v1/metrics | accepted by the receiver |
-      | components.metrics | /v1/traces  | 404, with no route       |
+      | components.logs    | /v1/logs    | accepted by the receiver |
+      | components.logs    | /v1/metrics | 404, with no route       |
       | components.traces  | /v1/traces  | accepted by the receiver |
       | components.traces  | /v1/logs    | 404, with no route       |
 
@@ -758,7 +675,7 @@ Feature: Telemetry is collected and stored, independently per signal
     Given a gateway is supplied and components.traces is set
     When any request is made to that host
     Then no stored telemetry is returned by any of them
-     And no route in the namespace addresses Mimir, Loki or Tempo
+     And no route in the namespace addresses Loki or Tempo
 
   @cluster
   Scenario Outline: [OBS-23] The listener decides who may write, and nothing else does
@@ -782,8 +699,8 @@ Feature: Telemetry is collected and stored, independently per signal
 
   @cluster
   Scenario: [OBS-25] A write with no tenant is kept, not lost
-    Given components.metrics is set
-    When a metric is pushed to the receiver carrying no X-Scope-OrgID
+    Given components.traces is set
+    When a span is pushed to the receiver carrying no X-Scope-OrgID
     Then it is stored under the unattributed tenant
      And unattributed is not present in var.tenants
 
@@ -793,20 +710,13 @@ Feature: Telemetry is collected and stored, independently per signal
     When each is written to beyond its limit
     Then each is throttled at its own limit
      And neither throttling affects the other
-
-  @cluster
-  Scenario: [OBS-22] The generator follows both of its ends
-    Given components.traces is set and components.metrics is not
-    When Tempo's configuration is read
-    Then its metrics-generator is disabled
-     And nothing is remote-writing to a Mimir that does not exist
 ```
 
 ## Open items
 
 - **The pushed side's exporters are this module's to maintain.** A `custom` destination renders
   its `config` verbatim, so the retry, queue, TLS and compression settings the built-in `otlp`
-  destination would have provided are written here, three times, and do not follow a chart
+  destination would have provided are written here, once per store, and do not follow a chart
   upgrade.
 - **The tenant fallback rests on an ordering nothing enforces.** Alloy exposes no `default_value`,
   so `unattributed` is reconstructed from an `upsert` followed by an `insert` — see
@@ -817,13 +727,10 @@ Feature: Telemetry is collected and stored, independently per signal
   configuration.** Reading `otelcol.auth.headers` against the `headerssetter` documentation
   suggests options the Alloy component does not accept. Check Alloy's own reference before using
   anything the extension documents.
-- **`mimir-monolithic`'s override surface has two shapes to conform to, and they disagree.**
-  Loki's `runtimeConfig` is a free map rendered into a reloadable file, keyed
+- **The two stores spell overrides differently.** Loki's `runtimeConfig` is a free map keyed
   `overrides.<tenant>`; Tempo's is split between `tempo.overrides` for defaults and
-  `tempo.per_tenant_overrides` for the per-tenant file. Tempo's own values also warn that *all*
-  values must be given in each per-tenant block, so its per-tenant entries do not inherit the
-  defaults beside them. `var.tenants` has to render both dialects from one shape and produce a
-  third for Mimir; whichever way that lands, one of the three will read oddly.
+  `tempo.per_tenant_overrides`, whose entries do not inherit the defaults beside them. `var.tenants`
+  renders both from one shape.
 - **A caller can write to a tenant that has no limits.** `var.tenants` bounds the tenants it
   names; a caller inventing a name gets the store's defaults. The volume cap that
   [ADR 014](../../adr/014-exposed-does-not-mean-authorized.md) had no answer for now exists,
@@ -838,29 +745,22 @@ Feature: Telemetry is collected and stored, independently per signal
   the good version of this surprise and is worth knowing before someone deletes a bucket by hand
   assuming otherwise. The bucket name lives only in the block that was deleted, so the way back
   is a name nobody wrote down anywhere else.
-- **Two local charts now, and Argo CD must be able to read this repository.** `mimir-monolithic`
-  and `k8s-monitoring-routed` are both sourced from here rather than an upstream Helm registry.
-  That joins k3s, Argo CD and the Gateway as a per-environment prerequisite.
+- **Argo CD must be able to read this repository.** `k8s-monitoring-routed` is sourced from here
+  rather than an upstream Helm registry.
 - **The wrapper pins two versions.** `k8s-monitoring-routed` carries its own version *and* the
   upstream dependency's. A bump is two edits, and forgetting the second is a change that looks
   applied and is not.
-- **Tempo's metrics-generator is the most expensive optional thing in the module**, because it
-  processes every span to produce the service graph — and the service graph is most of why this
-  stack was chosen. Measure it before assuming it fits on two nodes.
 - **This module does not start without the object store, and nothing sequences the two.** Argo CD
   may sync a store before the endpoint is serving; the crash loop resolves itself and looks
   exactly like a wrong address, which does not.
 - **A missing bucket is silent until the first write.** Every store starts healthy against a
   bucket that does not exist. The error then appears here, hours later, about a resource another
   module's spec documents creating by hand.
-- **The ruler is in `-target=all` and unused** — give `ruler_storage` a benign setting rather
-  than leaving the component to find out. It now has a bucket to be pointed at, which makes this
-  cheaper to satisfy than it was and no less necessary.
-- **Retention is expressed three different ways and now settable at three levels** — Mimir's
-  `compactor.blocks-retention-period`, Loki's `limits_config.retention_period`, Tempo's
+- **Retention is expressed two different ways and settable at three levels** — Loki's
+  `limits_config.retention_period` and Tempo's
   `compaction.block_retention`, each overridable per tenant, each defaulted per component, each
   defaulted again across signals. `retention.default`, `components.<signal>.retention` and
-  `var.tenants` hide the three dialects behind one shape; nothing hides that three levels is one
+  `var.tenants` hide the dialects behind one shape; nothing hides that three levels is one
   more place for a number to come from than anybody will remember. **Retention still bounds
   time, not size.** Set a size cap too; disk is the limit, and it is one disk per endpoint, sized
   in another module by different reasoning, with nothing comparing the two numbers.
@@ -885,5 +785,4 @@ Feature: Telemetry is collected and stored, independently per signal
   already split into three (`podLogsViaLoki`, `podLogsViaOpenTelemetry`,
   `podLogsViaKubernetesAPI`) and `onlyGatherNewLogLines` has already flipped its default. Its
   values are not a stable surface.
-- **Two nodes means DaemonSets cost two.** `alloy-logs` and `node-exporter` are per-node. The
-  pod budget is `n + 2`, not `n`.
+- **Two nodes means DaemonSets cost two.** `alloy-logs` is per-node.

@@ -128,27 +128,13 @@ variable "bootstrap_admin_secret_name" {
   }
 }
 
-# An object rather than a bare bool so that whatever else scraping needs has somewhere to go
-# without renaming the input a second time.
-#
-# **`enabled` is written into `spec.serviceMonitor.enabled` and never omitted.** That field
-# defaults to *true*, so leaving it unset on a cluster without the Prometheus operator's CRDs
-# fails the sync — the one default here that points the wrong way.
-#
-# `tenant` is written onto the Service and onto the pods, as every module here does — a label on
-# only one of them routes only one of the two signals, since metrics are discovered through the
-# Service and logs from the pods.
-#
-# **Reaching the pods costs a field the operator calls unsupported**, which is the one liberty this
-# module takes and is argued where it is taken. Null leaves both unlabelled, which is collected as
-# the cluster's own.
-variable "metrics" {
-  type = object({
-    enabled = optional(bool, false)
-    tenant  = optional(string)
-  })
-  description = "Whether the cluster has the scrape CRDs and a collector reading them, and the tenant this workload's metrics belong to."
-  default     = {}
+# Written onto the pods, where the collector discovers logs. **Reaching the pods costs a field the
+# operator calls unsupported**, which is the one liberty this module takes and is argued where it is
+# taken. Null leaves them unlabelled, which is collected as the cluster's own.
+variable "tenant" {
+  type        = string
+  description = "The tenant this workload's own logs belong to. null: the cluster's own."
+  default     = null
 }
 
 # One version pinning two things. It is the git tag upstream's operator manifests are read at, and

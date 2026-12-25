@@ -7,7 +7,7 @@ nameOverride: ""
 # What every object this chart renders is called. Empty means the release name.
 #
 # **Set this rather than reproducing the rule.** The name is also the in-cluster hostname every
-# client of this store is configured with — the endpoint a backup job, a metrics store or a log
+# client of this store is configured with — the endpoint a backup job, a trace store or a log
 # store dials — so anything publishing that address needs to know it, and a caller that works it
 # out from the release name has written down a copy of a derivation that lives in this chart and is
 # free to change. Stating the name here means the caller reads it back from its own configuration

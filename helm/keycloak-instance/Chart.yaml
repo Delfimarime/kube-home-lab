@@ -7,7 +7,6 @@ type: application
 # decide, from the release its manifests were read at, and stating a second version here would be
 # a number nothing reads and everything could disagree with.
 #
-# Moved for `values.schema.json`: the same values, now stated as a schema Helm enforces on lint,
-# template and install rather than as prose plus a handful of `required` calls scattered through
-# the templates.
-version: 0.2.0
+# Moved for `podLabels`, which replaces `metrics`: scraping is gone from the interface, and the labels
+# that were nested under it are what remains.
+version: 0.3.0

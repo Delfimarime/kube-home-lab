@@ -2,19 +2,19 @@
 
 **Status:** implemented ·
 **Satisfies:** [REQ-05, REQ-06, REQ-08, REQ-09, REQ-10, REQ-12, REQ-13](requirements.md) ·
-**Decisions:** [ADR 004](adr/004-scrape-config-via-prometheus-crds.md),
-[ADR 005](adr/005-modules-are-applicationsets.md),
+**Decisions:** [ADR 005](adr/005-modules-are-applicationsets.md),
 [ADR 007](adr/007-modules-receive-credentials.md),
 [ADR 010](adr/010-resources-delivered-via-chart.md),
 [ADR 011](adr/011-environments-are-clusters.md),
 [ADR 012](adr/012-state-is-per-environment.md),
 [ADR 013](adr/013-roles-are-carried-in-the-token.md),
 [ADR 014](adr/014-exposed-does-not-mean-authorized.md),
-[ADR 016](adr/016-metrics-is-the-fourth-input.md),
 [ADR 017](adr/017-stores-are-multi-tenant.md),
 [ADR 018](adr/018-one-trust-bundle-for-the-cluster.md),
 [ADR 020](adr/020-one-root-module.md),
-[ADR 026](adr/026-roles-decide-the-operation-relationships-decide-the-resource.md) ·
+[ADR 026](adr/026-roles-decide-the-operation-relationships-decide-the-resource.md),
+[ADR 029](adr/029-the-certificate-controllers-are-external.md),
+[ADR 030](adr/030-metrics-are-not-collected.md) ·
 **Date:** 2026-08-05
 
 This is the system: what the parts are, how they fit together, and which decision owns each
@@ -33,7 +33,7 @@ runs, why it was chosen, and what happens if they change it.
 ## Scope
 
 **In scope.** Argo CD `ApplicationSet`/`Application` resources and their configuration, for:
-observability (metrics, logs, traces), OIDC identity, resource-level authorization, certificate
+observability (logs, traces), OIDC identity, resource-level authorization, certificate
 management, and the object storage those workloads keep their data in — per environment.
 
 **Object storage is in scope where PostgreSQL is not**, and the line is not size. A database is
@@ -43,7 +43,8 @@ would grow one for its own sake. What a cluster plausibly already runs is the te
 storage falls on the other side of it.
 
 **Out of scope.** Cluster bootstrap. Argo CD itself. Traefik and the Gateway. PostgreSQL
-([ADR 008](adr/008-postgresql-is-external.md)). Backup of any of it. Each is a per-environment
+([ADR 008](adr/008-postgresql-is-external.md)). cert-manager and trust-manager
+([ADR 029](adr/029-the-certificate-controllers-are-external.md)). Backup of any of it. Each is a per-environment
 prerequisite this repo addresses and never creates.
 
 **Secret storage is also out of scope, and that is the exclusion with teeth.** The *object* is
@@ -67,6 +68,9 @@ Each environment's cluster exists and already runs:
   to routes from any namespace (`allowedRoutes.namespaces.from: All`). **Two listeners** are
   expected: one ordinary TLS, one demanding a client certificate — see
   [exposure](#exposure-gateway-in-a-route-out)
+- **cert-manager and trust-manager** — running, CRDs included, and reading Secrets from the
+  namespace the authorities are issued into
+  ([the settings](modules/certificate-management-cert-manager/README.md#prerequisites))
 - **PostgreSQL** — reachable, with a database and credentials per consumer, described in that
   environment's var file. Where it runs, and whether two environments share a server, is
   invisible to every module. OpenTofu's state lives in a PostgreSQL too
@@ -141,7 +145,7 @@ the root module's `module` blocks ([ADR 011](adr/011-environments-are-clusters.m
 | [`certificate-management-cert-manager`](modules/certificate-management-cert-manager/README.md) | issues every certificate the environment uses, and distributes the root |
 | [`openid-connect-keycloak`](modules/openid-connect-keycloak/README.md) | one OIDC issuer per environment |
 | [`object-storage-silo`](modules/object-storage-silo/README.md) | one S3-compatible endpoint the stores write into |
-| [`observability-storage-grafana-lgtm`](modules/observability-storage-grafana-lgtm/README.md) | collects and stores metrics, logs and traces |
+| [`observability-storage-grafana-lgtm`](modules/observability-storage-grafana-lgtm/README.md) | collects and stores logs and traces |
 | [`observability-console-grafana`](modules/observability-console-grafana/README.md) | reads whichever of them is switched on |
 | [`resource-authorization-ory-keto`](modules/resource-authorization-ory-keto/README.md) | answers whether a subject may act on a particular resource |
 
@@ -153,7 +157,7 @@ shared between environments.
 
 ## Joints
 
-Seven places where modules meet. **Each names the value that passes and the decision that owns
+Six places where modules meet. **Each names the value that passes and the decision that owns
 it**; the rule is in the [CONSTITUTION](../CONSTITUTION.md) and the argument is in the ADR, and
 neither is repeated here. What this section is for is the thing neither of those holds — which
 module hands what to which, and what breaks at the seam.
@@ -168,9 +172,8 @@ Three kinds, and which one a value is decides whether it can ever disagree with 
 | a root variable read by several modules | once, in the environment's var file | across environments only |
 | derived at the root from another input | nowhere | no |
 
-The third is the shape to prefer where it exists. `metrics.enabled` is the worked example: no
-environment declares it, because whether the cluster has scrape CRDs and a collector follows from
-whether it ships a metrics store ([ADR 024](adr/024-the-metrics-fact-is-derived.md), §4.2, §4.5).
+The third is the shape to prefer where it exists. A workload's `tenant` is the worked example: it
+falls back to `observability.default_tenant` without any environment writing it twice (§4.2, §4.5).
 
 ### Exposure — `gateway` in, a route out
 
@@ -227,9 +230,8 @@ broken OIDC configuration rather than a trust problem.
 ### Tenancy — a header on a write, a label on a workload
 
 `X-Scope-OrgID` crosses from caller to store on every read and write, and **nothing validates
-it** ([ADR 017](adr/017-stores-are-multi-tenant.md), §8.2). A scraped workload has no request to
-put it in, so it carries `opentelemetry.io/tenant` on its Service and its pods and the collector
-copies it ([ADR 025](adr/025-a-workload-carries-its-tenant.md)).
+it** ([ADR 017](adr/017-stores-are-multi-tenant.md), §8.2). A tailed log line has no request to
+put it in, so the workload carries `opentelemetry.io/tenant` on its pods and the collector copies it ([ADR 025](adr/025-a-workload-carries-its-tenant.md)).
 
 The environment's `tenants` value reaches the storage module for limits and the console for
 datasources, and passes between neither — which is why the console reads the storage module's
@@ -237,17 +239,6 @@ datasources, and passes between neither — which is why the console reads the s
 
 Certificates and tenancy are deliberately unrelated: a client certificate says a caller may
 write, the header says where.
-
-### Scraping — a chart flag in, a series out
-
-A workload declares scraping through its own chart's `serviceMonitor.enabled` and nothing else
-([ADR 004](adr/004-scrape-config-via-prometheus-crds.md), §8.1). `metrics.enabled` is what says
-it may — the CRDs and the collector ship with a metrics store and with nothing else, so the root
-derives it ([ADR 024](adr/024-the-metrics-fact-is-derived.md)).
-
-`initial_deployment` holds every `ServiceMonitor` back for the one apply that installs the CRDs,
-and is unset again after it. That ordering is the seam: a `ServiceMonitor` applied before its CRD
-fails the sync rather than waiting.
 
 ## Contracts
 
@@ -262,22 +253,11 @@ someone has to remember to check.
 | `database` | connect to this PostgreSQL, credentials from a Secret | no database, or module fails if required |
 | `oidc` | delegate authentication to this issuer | local authentication only |
 
-**A fourth input crosses module boundaries and is not a contract**, because it carries a fact
-about the environment rather than a reference to something addressable:
-
-| Variable | Meaning when `true` | Meaning when `false` |
-| --- | --- | --- |
-| `metrics` | `enabled`: the CRDs exist and a collector is reading them, so declare scraping | declare nothing; a `ServiceMonitor` would fail the sync or go unread |
-
-A module takes it and is told; nobody writes it down. The root module derives it from the metrics
-store ([ADR 024](adr/024-the-metrics-fact-is-derived.md)), which is what installs the CRDs and
-runs the collector.
-
-It carries a second field. **`metrics.tenant` is which tenant this workload's telemetry is stored
-under**, written by the module onto its Service and its pods as `opentelemetry.io/tenant`, where the
-collector discovers it and routes the write ([ADR 025](adr/025-a-workload-carries-its-tenant.md)).
-`null` leaves both unlabelled, which stores it as the cluster's own — the ordinary case, since every
-module here deploys platform infrastructure.
+**A fourth input crosses module boundaries and is not a contract**, because it references nothing
+addressable. `tenant` is which tenant this workload's logs are stored under, written by the module
+onto its pods as `opentelemetry.io/tenant`, where the collector discovers it and routes the write
+([ADR 025](adr/025-a-workload-carries-its-tenant.md)). `null` leaves them unlabelled, which stores
+them as the cluster's own. The root derives it.
 
 Shapes are defined in [ADR 007](adr/007-modules-receive-credentials.md) and are not repeated
 here. How a module turns `gateway` into resources is per-module — see

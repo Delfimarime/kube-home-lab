@@ -8,12 +8,12 @@
 [ADR 007](../../adr/007-modules-receive-credentials.md),
 [ADR 010](../../adr/010-resources-delivered-via-chart.md),
 [ADR 013](../../adr/013-roles-are-carried-in-the-token.md),
-[ADR 016](../../adr/016-metrics-is-the-fourth-input.md),
 [ADR 025](../../adr/025-a-workload-carries-its-tenant.md),
 [ADR 020](../../adr/020-one-root-module.md),
 [ADR 017](../../adr/017-stores-are-multi-tenant.md),
 [ADR 018](../../adr/018-one-trust-bundle-for-the-cluster.md),
-[ADR 022](../../adr/022-secrets-are-rendered-empty.md)
+[ADR 022](../../adr/022-secrets-are-rendered-empty.md),
+[ADR 030](../../adr/030-metrics-are-not-collected.md)
 
 ## Intent
 
@@ -23,7 +23,7 @@ One place to read whatever observability the environment switched on
 ([REQ-13](../../requirements.md)).
 
 Grafana is the console because the stores are Grafana's. That pairing is not a preference —
-it is the reason the stack was chosen at all, since correlation between metrics, logs and
+it is the reason the stack was chosen at all, since correlation between logs and
 traces is then the product's own feature rather than something assembled here. The argument
 lives with the stores, in
 [`observability-storage-grafana-lgtm`](../observability-storage-grafana-lgtm/README.md)'s
@@ -61,9 +61,9 @@ switches the whole template off at its guard. The alternative — letting it gen
 hiding the churn — is the case this repository treats as proof the chart is wrong, and it would
 also mean the break-glass account below had a password nobody knows.
 
-**Datasources are generated from the three address inputs crossed with the tenant list** — one
-per non-`null` address, per tenant. Their *types* are not inputs: an address named `metrics_url`
-becomes a `prometheus` datasource, `logs_url` a `loki` one, `traces_url` a `tempo` one. Swapping
+**Datasources are generated from the two address inputs crossed with the tenant list** — one
+per non-`null` address, per tenant. Their *types* are not inputs: an address named `logs_url`
+becomes a `loki` datasource and `traces_url` a `tempo` one. Swapping
 the store behind a capability ([REQ-09](../../requirements.md)) means swapping it for something
 speaking the same query API, so a type input would be flexibility nobody would ever spend.
 
@@ -88,32 +88,20 @@ by the storage module, rather than anything passing between them
 ### Correlation
 
 The reason for choosing this stack. **Each link is conditional on both of its ends existing**,
-and both ends are simply two of the three addresses being non-null:
+and both ends are simply the two addresses being non-null.
 
-**Every link is wired within a tenant.** A trace in one tenant cannot open logs in another, and
-the service graph exists only for the tenant Tempo's `metrics-generator` writes into. That is
+**Every link is wired within a tenant.** A trace in one tenant cannot open logs in another. That is
 the cost of partitioning writes, paid on the read side, and it is why `tenants` should hold the
 smallest number that is actually useful.
 
 | Datasource | Gains, when… | Link | Gives you |
 | --- | --- | --- | --- |
-| metrics | traces set | `exemplarTraceIdDestinations` → traces | a point on a graph opens its trace |
 | logs | traces set | `derivedFields` → traces | a log line opens its trace |
 | traces | logs set | `tracesToLogsV2` → logs | a span opens its logs |
-| traces | metrics set | `serviceMap.datasourceUid` → metrics | the service graph |
 
-**The service graph**, specifically, because it is the least obvious of the four and because
-half of it is somebody else's job:
-
-1. Tempo's `metrics-generator` derives `traces_service_graph_request_total` and its siblings
-   from spans as they arrive, and remote-writes them into Mimir. **That half is the storage
-   module's**, and it enables the generator only when metrics and traces are both on.
-2. Grafana's traces datasource points `serviceMap.datasourceUid` at the metrics datasource.
-3. The Service Graph tab renders from metrics; clicking a node drills back into traces.
-
-With `metrics_url` null, step 2 is not wired and step 1 never happened, so the tab offers no
-query that cannot be answered. The degradation is clean at both ends because both ends derive
-from the same fact.
+**There is no service graph and no metrics datasource**
+([ADR 030](../../adr/030-metrics-are-not-collected.md)): the graph is drawn from metrics, and none are
+stored.
 
 ### Access
 
@@ -240,8 +228,7 @@ kubectl rollout restart deployment/grafana -n observability
 ## Inputs
 
 ```hcl
-metrics_url = null    # at least one of the three must be set
-logs_url    = null
+logs_url    = null    # at least one of the two must be set
 traces_url  = null
 
 database = {          # required — Grafana's own state
@@ -254,10 +241,7 @@ admin = {}            # the break-glass account; secret_name null renders the pl
 
 gateway = null   # exposes Grafana
 oidc    = null   # Grafana delegates authentication and authorization when set
-metrics = {
-  enabled = false   # whether Grafana emits a ServiceMonitor
-  tenant  = null    # which tenant its own telemetry is stored under; null: the cluster's own
-}
+tenant  = null   # which tenant its own logs are stored under; null: the cluster's own
 
 tenants        = ["lab"]   # one datasource per tenant per switched-on signal
 default_tenant = "lab"     # whose datasource Grafana marks as the one default
@@ -276,14 +260,13 @@ declared configuration, which is the thing this platform does not do.
 ([ADR 007](../../adr/007-modules-receive-credentials.md)). `oidc.groups_claim`, when set,
 replaces the default claim path for role lookup.
 
-**`metrics.tenant` is written as an `opentelemetry.io/tenant` label on Grafana's Service and on its
-pod**, where the collector discovers it and routes both this workload's metrics and its logs
-([ADR 025](../../adr/025-a-workload-carries-its-tenant.md)). It is the console's *own* telemetry and
-has nothing to do with `tenants` below, which is what datasources are built for. `null` leaves it
-unlabelled and stored as the cluster's own.
+**`tenant` is written as an `opentelemetry.io/tenant` label on Grafana's pod**, where the collector
+discovers it and routes this workload's logs ([ADR 025](../../adr/025-a-workload-carries-its-tenant.md)).
+It is the console's *own* telemetry and has nothing to do with `tenants` below, which is what
+datasources are built for. `null` leaves it unlabelled and stored as the cluster's own.
 
-**The three addresses come from the storage module's outputs**, and each is either a URL or
-`null`. They are addresses rather than a copy of that module's three `enable_*` flags on
+**The two addresses come from the storage module's outputs**, and each is either a URL or
+`null`. They are addresses rather than a pair of `enable_*` flags on
 purpose: a flag and the store it claims to describe are two truths that could disagree, and
 every correlation link above would then be wired against a datasource that is not there. Since
 [ADR 020](../../adr/020-one-root-module.md) they arrive as `module.<storage>.<output>`, so they
@@ -306,9 +289,8 @@ from list ordering is the kind of implicit rule that is obvious to whoever wrote
 else.
 
 **Exactly one datasource in the file is the default, and Grafana's limit is per organization rather
-than per type.** It is the default tenant's metrics datasource — what Explore opens on and what a
-panel naming no datasource falls back to — or, where this environment ships no metrics, its logs and
-then its traces. Marking one per type instead is `Only one datasource per organization can be marked
+than per type.** It is the default tenant's logs datasource, or, where this environment ships no logs, its traces.
+Marking one per type instead is `Only one datasource per organization can be marked
 as default`, which refuses the whole provisioning file: Grafana then starts with none of the
 datasources, not with the ones it did not object to.
 
@@ -337,16 +319,17 @@ the effective value is what stops a caller holding the same fallback expression 
 
 Scenario IDs restart at `CON-01`. The scenarios that came from the module this was split out
 of did not keep their `OBS-` numbers, because an ID is never reused for a different assertion
-and none of these assert quite what they used to.
+and none of these assert quite what they used to. `CON-03`, `CON-04` and
+`CON-05` are retired: they asserted behaviour around a metrics store that no longer exists.
 
 ```gherkin
 Feature: One console over whatever observability is switched on
 
   @plan
   Scenario: [CON-01] Something must be readable
-    Given metrics_url, logs_url and traces_url are all null
+    Given logs_url and traces_url are both null
     When tofu plan runs
-    Then it fails with a validation error naming the three inputs
+    Then it fails with a validation error naming the two inputs
 
   @cluster
   Scenario: [CON-02] One address and one tenant, one datasource
@@ -359,37 +342,18 @@ Feature: One console over whatever observability is switched on
 
   @cluster
   Scenario: [CON-17] Exactly one datasource is the default
-    Given all three addresses are set
+    Given both addresses are set
      And tenants names lab and scratch
-    When Grafana's datasources are read
-    Then exactly one has isDefault true
-     And it is the metrics datasource of default_tenant
-
-  @cluster
-  Scenario: [CON-18] The default follows whichever store is shipped
-    Given metrics_url is null and logs_url and traces_url are set
     When Grafana's datasources are read
     Then exactly one has isDefault true
      And it is the logs datasource of default_tenant
 
   @cluster
-  Scenario: [CON-03] Grafana survives metrics being absent
-    Given metrics_url is null and logs_url is set
-    When the module is applied
-    Then Grafana starts and serves its UI
-
-  @cluster
-  Scenario: [CON-04] The service graph is wired when both ends exist
-    Given metrics_url and traces_url are both set
-    When the traces datasource is read
-    Then serviceMap.datasourceUid names the metrics datasource
-
-  @cluster
-  Scenario: [CON-05] Traces without metrics degrades cleanly
-    Given traces_url is set and metrics_url is null
-    When the traces datasource is read
-    Then serviceMap is unset
-     And no Service Graph tab offers a query that cannot be answered
+  Scenario: [CON-18] The default follows whichever store is shipped
+    Given logs_url is null and traces_url is set
+    When Grafana's datasources are read
+    Then exactly one has isDefault true
+     And it is the traces datasource of default_tenant
 
   @cluster
   Scenario: [CON-06] Only Grafana is exposed
@@ -505,8 +469,8 @@ Feature: One console over whatever observability is switched on
   is a console lockout for anyone using a browser. The account behind that route is a static
   credential outside the OIDC path and outside anyone's attention; it needs an owner whether or
   not it is ever used.
-- **Datasources multiply with tenants, and nothing prunes them.** Two tenants over three signals
-  is six, each with its own correlation wiring. Removing a tenant from `tenants` removes its
+- **Datasources multiply with tenants, and nothing prunes them.** Two tenants over two signals
+  is four, each with its own correlation wiring. Removing a tenant from `tenants` removes its
   datasources; dashboards pointing at them do not follow.
 - **A correlation link cannot cross a tenant.** A trace pushed under one tenant by a workload
   whose logs are tailed into another will never link to them, and the failure is a link that

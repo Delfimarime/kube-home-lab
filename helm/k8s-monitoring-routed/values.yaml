@@ -36,11 +36,10 @@ receiver:
 # defines, so pushing a signal nothing here keeps gets a 404 from the Gateway rather than being
 # accepted by the receiver and dropped afterwards.
 #
-# This is not the three hostnames that were refused elsewhere: those would have resolved to one
+# This is not the per-signal hostnames that were refused elsewhere: those would have resolved to one
 # socket on one pod and encoded a distinction living a layer below them. This one is where the
 # protocol already put it.
 routes:
-  metrics: false
   logs: false
   traces: false
 

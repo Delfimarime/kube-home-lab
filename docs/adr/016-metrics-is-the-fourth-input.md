@@ -1,7 +1,6 @@
 # 016. `metrics.enabled` is the fourth cross-module input
 
-**Status:** accepted at the module boundary, its root-variable half superseded by
-[ADR 024](024-the-metrics-fact-is-derived.md) · **Scope:** platform · **Date:** 2026-08-15 ·
+**Status:** superseded by [ADR 030](030-metrics-are-not-collected.md) · **Scope:** platform · **Date:** 2026-08-15 ·
 revised 2026-08-16
 
 > **Partly superseded, twice.** `metrics` is still the fourth cross-module input, taken by every

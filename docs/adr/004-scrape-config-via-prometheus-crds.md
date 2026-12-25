@@ -1,6 +1,6 @@
 # 004. Scrape configuration through Prometheus operator CRDs
 
-**Status:** accepted · **Scope:** platform · **Date:** 2026-08-05 ·
+**Status:** superseded by [ADR 030](030-metrics-are-not-collected.md) · **Scope:** platform · **Date:** 2026-08-05 ·
 revised 2026-08-12 (metrics implementation changed; the decision did not)
 
 > Decided while designing observability, but platform-scoped: it is the reason *every* module

@@ -2,6 +2,10 @@
 
 **Status:** accepted · **Scope:** platform · **Date:** 2026-08-15
 
+> **Revised 2026-12-25.** Metrics are no longer collected
+> ([ADR 030](030-metrics-are-not-collected.md)). What follows holds for the two stores that remain,
+> logs and traces.
+
 **The three telemetry stores run multi-tenant, and the tenant comes from the caller's
 `X-Scope-OrgID` with nothing validating it.**
 

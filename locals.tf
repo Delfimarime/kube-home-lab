@@ -12,42 +12,16 @@ locals {
   }
   observability = var.observability
 
-  # The fact every module with a /metrics endpoint needs before it may declare scraping, derived
-  # rather than declared: the operator's CRDs and the collector that reads them ship with the
-  # metrics store and with nothing else, so shipping one is what makes scraping possible. A flag
-  # beside it could say otherwise, and the sync it breaks would be somewhere else entirely.
+  # The tenant a unit's own logs are stored under: its own where it states one, this cluster's own
+  # otherwise. Null while nothing is stored, because a tenant is a partition of a store.
   #
-  # An environment whose CRDs come from outside this repo cannot say so, and that is deliberate —
-  # there would be no way to check it, and the check is the point.
-  metrics_enabled = !var.initial_deployment && try(local.observability.components.metrics, null) != null
-
-  # The tenant a unit's own telemetry is stored under: its own where it states one, this cluster's
-  # own otherwise. Null while no metrics store exists, because a tenant is a partition of a store
-  # and there is nothing yet to partition — the label would then be written for a collector that is
-  # not running.
-  #
-  # Every unit here is platform infrastructure and belongs to the cluster's tenant by default. The
-  # per-unit field exists for the environment that splits them, and each unit's is validated against
-  # the tenant map where it is written.
-  metrics = {
-    cert_manager = {
-      enabled = local.metrics_enabled
-      tenant  = local.metrics_enabled ? coalesce(var.cert_manager.tenant, local.observability.default_tenant) : null
-    }
-    console = {
-      enabled = local.metrics_enabled
-      tenant  = local.metrics_enabled ? coalesce(try(local.observability.console.tenant, null), local.observability.default_tenant) : null
-    }
-    identity = {
-      enabled = local.metrics_enabled
-      tenant  = local.metrics_enabled ? coalesce(try(var.identity.tenant, null), local.observability.default_tenant) : null
-    }
-    resource_authorization = {
-      enabled = local.metrics_enabled
-      tenant  = local.metrics_enabled ? coalesce(try(var.resource_authorization.tenant, null), local.observability.default_tenant) : null
-    }
+  # The per-unit field exists for the environment that splits its platform across tenants, and each
+  # unit's is validated against the tenant map where it is written.
+  tenants = {
+    console                = local.observability == null ? null : try(coalesce(local.observability.console.tenant, local.observability.default_tenant), null)
+    identity               = local.observability == null ? null : try(coalesce(var.identity.tenant, local.observability.default_tenant), null)
+    resource_authorization = local.observability == null ? null : try(coalesce(var.resource_authorization.tenant, local.observability.default_tenant), null)
   }
-
 
   # The issuer's Gateway, resolved the same way every other exposed surface here is: it names its
   # own host and inherits the rest of the listener from the cluster's Gateway, so an environment
@@ -79,7 +53,7 @@ locals {
   # not: a Secret is namespaced, so the copy sitting beside the object store is unreadable from
   # the observability namespace and the stores get a placeholder of their own to fill in. Two
   # copies of one value, and nothing here checks they agree — the symptom of getting it wrong is
-  # every write returning 403 while all three stores look healthy.
+  # every write returning 403 while both stores look healthy.
   observability_object_storage = local.observability == null ? null : (
     local.observability.object_storage != null ? local.observability.object_storage : {
       endpoint       = module.object_storage.endpoint

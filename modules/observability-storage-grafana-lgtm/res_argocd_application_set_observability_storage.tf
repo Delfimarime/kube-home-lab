@@ -18,11 +18,8 @@ resource "argocd_application_set" "observability_storage" {
       metadata {
         name = "{{ .name }}"
 
-        # A List generator has no inherent order. Without these the Applications sync concurrently:
-        # the collector's generated configuration would reference the scrape-target API types
-        # before the CRD bundle installing them has synced, which reads as a broken chart rather
-        # than as a missing dependency, and a store would start before the access key it
-        # authenticates with exists.
+        # A List generator has no inherent order. Without these the Applications sync concurrently
+        # and a store would start before the access key it authenticates with exists.
         annotations = {
           "argocd.argoproj.io/sync-wave" = "{{ .wave }}"
         }
@@ -54,7 +51,7 @@ resource "argocd_application_set" "observability_storage" {
 
         # The placeholder Secret is rendered with its keys present and their values empty; an
         # operator types the real access key in. Without this, the next sync of anything would push
-        # the empty values back over them and all three stores would stop authenticating at once —
+        # the empty values back over them and both stores would stop authenticating at once —
         # which surfaces as every write returning 403 while every pod stays healthy.
         #
         # RespectIgnoreDifferences below is the half people miss: on its own, ignore_difference
@@ -76,12 +73,6 @@ resource "argocd_application_set" "observability_storage" {
             self_heal = true
           }
 
-          # ServerSideApply is required for the Prometheus-operator CRDs: they exceed the
-          # 262144-byte last-applied-configuration annotation limit, and without it the first sync
-          # fails with an error that does not obviously say so. It is set for every element rather
-          # than templated per element — the attribute is a list, templating a list per element
-          # buys nothing, and server-side apply is harmless on the rest.
-          #
           # Pruning reaches the credential this module rendered: removing the module block removes
           # the access key an operator typed in. Naming an existing Secret instead is how an
           # environment keeps it outside that lifecycle.

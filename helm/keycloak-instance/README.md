@@ -1,6 +1,6 @@
 # keycloak-instance
 
-![Version: 0.2.0](https://img.shields.io/badge/Version-0.2.0-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square)
+![Version: 0.3.0](https://img.shields.io/badge/Version-0.3.0-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square)
 
 The environment's Keycloak instance and the one path into it.
 
@@ -15,9 +15,8 @@ The environment's Keycloak instance and the one path into it.
 | database.usernameKey | string | `"username"` |  |
 | hostname | string | `""` |  |
 | image | string | `""` |  |
-| metrics.enabled | bool | `false` |  |
-| metrics.labels | object | `{}` |  |
 | name | string | `"keycloak"` |  |
+| podLabels | object | `{}` |  |
 | route | string | `nil` |  |
 | service.name | string | `"keycloak-service"` |  |
 | service.port | int | `8080` |  |

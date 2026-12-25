@@ -1,11 +1,11 @@
-# Where this module puts everything: the controllers, the two authorities, and the Secrets
-# holding their private keys. One namespace rather than two, because cert-manager resolves a
-# ClusterIssuer's CA Secret in its own namespace by default — splitting them means remembering to
-# point --cluster-resource-namespace back, and forgetting produces a ClusterIssuer that never
-# becomes ready and says only "secret not found".
+# Where the two authorities and the Secrets holding their private keys go. cert-manager and
+# trust-manager are already in the cluster and are not installed here, so this has to match how
+# they were: cert-manager's --cluster-resource-namespace and trust-manager's --trust-namespace must
+# both name it. A mismatch produces a ClusterIssuer that never becomes ready and says only "secret
+# not found".
 variable "namespace" {
   type        = string
-  description = "Namespace for cert-manager, trust-manager and the authorities."
+  description = "Namespace for the authorities. cert-manager and trust-manager must already be configured to read Secrets from it."
   default     = "cert-manager"
 }
 
@@ -152,43 +152,6 @@ variable "gateway_namespace" {
   type        = string
   description = "Namespace holding the Gateway whose listeners reference these Secrets."
   default     = null
-}
-
-# An object rather than a bare bool so that whatever else scraping needs — an interval, a label —
-# has somewhere to go without renaming the input a second time. `tenant` is the first of those.
-#
-# `tenant` is which tenant this workload's telemetry is stored under, written onto its Service and
-# its pods as a label the collector discovers. **Null is not "no tenant"**: a workload carrying no
-# such label is collected as the cluster's own, which is what this is unless an environment says
-# otherwise. Naming a tenant the stores do not have does not fail here — nothing in this module can
-# see that list — and lands the data in whichever tenant that environment keeps unattributed writes.
-variable "metrics" {
-  type = object({
-    enabled = optional(bool, false)
-    tenant  = optional(string)
-  })
-  description = "Whether this environment has the Prometheus-operator CRDs and a collector reading them, and the tenant this workload's telemetry belongs to."
-  default     = {}
-}
-
-# Pinned exactly, so an upgrade is a deliberate edit and a chart's values schema cannot change
-# underneath this module silently. On cert-manager it is a two-line edit: `crds.enabled` defaults
-# to false and was renamed from `installCRDs` at v1.15, with the old name still accepted and
-# silently ignored.
-variable "cert_manager" {
-  type = object({
-    chart_version = optional(string, "v1.21.1")
-  })
-  description = "The cert-manager chart."
-  default     = {}
-}
-
-variable "trust_manager" {
-  type = object({
-    chart_version = optional(string, "v0.24.0")
-  })
-  description = "The trust-manager chart."
-  default     = {}
 }
 
 # cert-pki is read from git rather than a chart repository, so Argo CD must have this repository

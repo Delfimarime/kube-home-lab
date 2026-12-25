@@ -1,4 +1,4 @@
-# What an environment actually deploys: exposed on a Gateway, scraped, and its telemetry
+# What an environment actually deploys: exposed on a Gateway, and its logs
 # attributed to a tenant. The image is pinned here rather than left to the operator, so the
 # override path is rendered by CI too.
 name: keycloak
@@ -26,7 +26,5 @@ route:
     namespace: traefik
     sectionName: websecure
 
-metrics:
-  enabled: true
-  labels:
-    opentelemetry.io/tenant: security
+podLabels:
+  opentelemetry.io/tenant: security

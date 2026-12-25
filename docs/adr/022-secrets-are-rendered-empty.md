@@ -78,7 +78,8 @@ REQ-05 governs a credential's **value**. An empty Secret has none.
   the same shape as the first: a field whose content is owned by something other than the chart —
   a controller there, a person here — that Argo CD must not push back. Reaching for it to protect
   a credential a chart *generated* would still mean the chart is wrong; nothing here generates
-  one.
+  one. *Revised 2026-12-25:* the first use left with the controllers it served
+  ([ADR 029](029-the-certificate-controllers-are-external.md)), so this is now the only one.
 - **One shared chart, because the resource has no per-module content.** A Secret with a name, a
   namespace and a list of empty keys is the same object everywhere, and four copies of it would
   drift.

@@ -1,6 +1,6 @@
 # 024. The metrics fact is derived at the root, not declared
 
-**Status:** accepted · **Scope:** platform · **Date:** 2026-08-16 ·
+**Status:** superseded by [ADR 030](030-metrics-are-not-collected.md) · **Scope:** platform · **Date:** 2026-08-16 ·
 supersedes the root-variable half of [ADR 016](016-metrics-is-the-fourth-input.md)
 
 **The metrics fact is derived at the root from whether a metrics store ships, rather than declared

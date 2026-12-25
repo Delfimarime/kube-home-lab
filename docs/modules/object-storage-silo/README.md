@@ -8,9 +8,9 @@
 [ADR 008](../../adr/008-postgresql-is-external.md),
 [ADR 010](../../adr/010-resources-delivered-via-chart.md),
 [ADR 014](../../adr/014-exposed-does-not-mean-authorized.md),
-[ADR 016](../../adr/016-metrics-is-the-fourth-input.md),
 [ADR 022](../../adr/022-secrets-are-rendered-empty.md),
-[ADR 027](../../adr/027-charts-are-first-class-artifacts.md)
+[ADR 027](../../adr/027-charts-are-first-class-artifacts.md),
+[ADR 030](../../adr/030-metrics-are-not-collected.md)
 
 ## Intent
 
@@ -90,15 +90,8 @@ Unrouted, `kubectl port-forward` reaches it; see [Exposure](#exposure) for what 
 see [Prerequisites](#prerequisites). This is the module's sharpest edge and it is not hidden in
 an open item.
 
-**This module takes no `metrics` input, and the reason is a cycle rather than an absent endpoint.**
-Silo inherits MinIO's `/minio/v2/metrics/*` surface, so unlike the store this replaces there *is*
-something a `ServiceMonitor` could name. It still cannot be scraped into the collector that stores
-telemetry in these buckets: that module consumes this one's address, so pointing a scrape config
-back at it is a cycle OpenTofu refuses at plan time, not a configuration choice
-([ADR 016](../../adr/016-metrics-is-the-fourth-input.md) is what a module with a metrics endpoint
-would otherwise take). The chart renders no `ServiceMonitor` and the endpoints are left alone —
-see [Open items](#open-items), because "there is an endpoint and nothing reads it" is a weaker
-position than the one this paragraph replaced.
+**The chart renders no `ServiceMonitor`.** Silo inherits MinIO's `/minio/v2/metrics/*` surface, and
+nothing here collects metrics ([ADR 030](../../adr/030-metrics-are-not-collected.md)).
 
 ### Resources
 
@@ -219,13 +212,12 @@ detects them disagreeing: the symptom is a store that starts cleanly and gets `4
 write.
 
 **Every bucket a consumer names, created by hand once the store is running.** Nothing creates
-them: not the chart, and not Mimir, Loki or Tempo, each of which requires its bucket to already
+them: not the chart, and not Loki or Tempo, each of which requires its bucket to already
 exist and reports its absence as an ingest error rather than a startup one. Using any S3 client
 against the endpoint, port-forwarded or from inside the cluster:
 
 ```sh
 kubectl port-forward -n object-storage svc/s3-svc 9000:9000
-aws --endpoint-url http://localhost:9000 s3 mb s3://mimir
 aws --endpoint-url http://localhost:9000 s3 mb s3://loki
 aws --endpoint-url http://localhost:9000 s3 mb s3://tempo
 ```
@@ -300,9 +292,7 @@ valid value of every type, so the shape alone would let a caller render a route 
 nothing; and **a port outside 1–65535**.
 
 `database` and `oidc` would be meaningless: this is the thing other workloads store state *in*,
-and its one credential is an access key rather than a person. `metrics` is absent for the reason
-in [Provisions](#provisions) — the endpoint exists and the only collector that could scrape it is
-downstream of this module.
+and its one credential is an access key rather than a person.
 
 **`region` is an input rather than a constant** because S3 clients send it and compare it, and
 because an environment migrating buckets in from somewhere else has a name to match. It is
@@ -585,13 +575,13 @@ Feature: One S3-compatible endpoint, per environment
   hours later and in another module's logs. A rebuild that recreates every Application correctly
   still ends with a cluster that stores nothing. This is the single most likely way a fresh
   environment ends up quietly broken.
-- **One pod is a single point of failure for every signal at once.** Metrics, logs and traces
+- **One pod is a single point of failure for every signal at once.** Logs and traces
   previously failed independently, each with its own volume; they now share a process. This is a
   known cost of the decision that put them here and not a defect to fix by adding replicas —
   replicas are the shape this cluster does not have, and two nodes would buy reads through a node
   failure and not writes ([LOCAL-001](adr/LOCAL-001-silo-single-node.md)).
 - **Nothing sequences this module against its consumers.** A module declares what it needs and
-  never when it is satisfied, so Argo CD may sync Mimir before the store is serving. The result is
+  never when it is satisfied, so Argo CD may sync Loki before the store is serving. The result is
   a crash loop that resolves itself, which is acceptable, and which looks identical to a
   misconfigured endpoint, which is not.
 - **`MINIO_API_REQUESTS_MAX: 128` is a first guess.** It is a number chosen to be stated rather
@@ -603,12 +593,7 @@ Feature: One S3-compatible endpoint, per environment
   the one to want and nothing here has confirmed the process does not write outside its data
   volume — a temporary directory, a lock file, a cache. It stays off until it has been run with it
   on, because a store that will not start is a worse outcome than a writable root.
-- **There is a metrics endpoint and nothing reads it.** `/minio/v2/metrics/*` exists on this
-  implementation, and the collector that could scrape it is downstream of this module, so wiring
-  it is a dependency cycle rather than a configuration. An environment that wants the store's own
-  metrics needs a scrape config written outside this module's graph, pointing at a literal
-  address, and accepting that it is telemetry about the store being written into the store.
-- **The disk has one number and three tenants' retention pointing at it.** `storage.size` is set
+- **The disk has one number and several tenants' retention pointing at it.** `storage.size` is set
   here; what is allowed to fill it is set per tenant in the consuming module. Nothing compares
   them, and the failure is writes rejected across every signal at once.
 - **One access key for every consumer, so the bucket boundary is a convention.** A store
@@ -630,7 +615,7 @@ Feature: One S3-compatible endpoint, per environment
 - **Backups are somebody else's problem, and there is a lot to lose.** Nothing here backs up a
   bucket, exactly as nothing backs up the PVCs it replaced. One volume holds every signal, so the
   thing nobody backs up is bigger and easier to lose in one step.
-- **Whether `local-path` is fast enough for Mimir's compactor is unmeasured.** Object storage over
+- **Whether `local-path` is fast enough for the stores' compactors is unmeasured.** Object storage over
   a local disk, over a network hop, on a two-node cluster, is a different profile from the
   filesystem backend it replaced. Measure before assuming it is an improvement rather than a
   rearrangement.

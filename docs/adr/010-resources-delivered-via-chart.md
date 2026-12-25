@@ -88,9 +88,8 @@ Each module already renders its own `ApplicationSet`, one generated `Application
   `Keycloak` resource and speaks no Gateway API, so a local chart renders both that resource
   and the route beside it.
 - **A module can be both cases at once, for different resources.**
-  `observability-storage-grafana-lgtm` is custom for its metrics store, where no upstream chart
-  covers the deployment mode it needs, and wrapped for its collector, whose chart renders no
-  route at all. The three cases are chosen per chart, not per module.
+  `openid-connect-keycloak` is custom for its instance and reads upstream manifests for its
+  operator. The cases are chosen per chart, not per module.
 - A per-chart values dialect is now something each module deals with once, for its own native
   case — there's no longer one shared 15-line block reused everywhere. Each module's own spec
   states its case and the values it sets.

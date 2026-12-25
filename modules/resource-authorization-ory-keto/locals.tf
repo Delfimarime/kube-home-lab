@@ -207,18 +207,11 @@ locals {
         }
       }
 
-      serviceMonitor = {
-        enabled = var.metrics.enabled
-      }
-
-      # The tenant this workload's telemetry is stored under, written where the collector
-      # discovers it. **Only the pods carry it.** The wrapped chart's service block takes
-      # annotations and no labels, so the Services cannot be labelled without re-authoring them —
-      # which would make this a fork rather than a wrapper. Metrics scraped from the pods are
-      # routed correctly; anything routing on the Service's label is not.
+      # The tenant this workload's logs are stored under, on the pods because that is where the
+      # collector discovers logs.
       deployment = {
         podMetadata = {
-          labels = var.metrics.tenant == null ? {} : { "opentelemetry.io/tenant" = var.metrics.tenant }
+          labels = var.tenant == null ? {} : { "opentelemetry.io/tenant" = var.tenant }
         }
       }
     }

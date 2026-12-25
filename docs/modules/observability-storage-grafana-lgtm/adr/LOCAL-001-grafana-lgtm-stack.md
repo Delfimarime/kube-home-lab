@@ -5,6 +5,10 @@
 revised 2026-08-16 (a component is named by its own block, not by a flag —
 [LOCAL-007](LOCAL-007-a-signal-is-its-own-configuration.md))
 
+> **Revised 2026-12-25.** Metrics are no longer collected
+> ([ADR 030](../../../adr/030-metrics-are-not-collected.md)). The stack is Loki and Tempo; the
+> service graph went with the metrics store.
+
 **The stack is Grafana's — Mimir, Loki and Tempo, one chart per component, each independently
 present or absent.**
 

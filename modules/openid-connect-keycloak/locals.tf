@@ -61,19 +61,11 @@ locals {
   db_secret_keys    = [var.database.username_key, var.database.password_key]
   admin_secret_keys = ["username", "password"]
 
-  # Stated as a label the collector discovers rather than as anything this module sends: a scrape
-  # has no request behind it to carry a header, so what a pushing workload says per request a
-  # scraped one says once, here.
-  #
-  # **On the Service and on the pods, and the two are not redundant.** Metrics are discovered
-  # through the Service a ServiceMonitor selects; logs are discovered from pods, where no Service
-  # exists to be read. A label on only one of them routes only one of the two signals.
-  #
-  # Two traps live in how the chart writes them, both recorded there: the field that labels the
-  # Service is `http.labels` rather than the `serviceMonitor.labels` whose description claims it,
-  # and the only field that labels the pods is under `unsupported`.
+  # Stated as a label on the pods, where the collector discovers logs: a tailed line has no request
+  # behind it to carry a header. The only field that labels the pods is under `unsupported`, which
+  # the chart records.
   tenant_label  = "opentelemetry.io/tenant"
-  tenant_labels = var.metrics.tenant == null ? {} : { (local.tenant_label) = var.metrics.tenant }
+  tenant_labels = var.tenant == null ? {} : { (local.tenant_label) = var.tenant }
 
   instance_values = yamlencode({
     name  = local.release
@@ -106,10 +98,7 @@ locals {
       }
     }
 
-    metrics = {
-      enabled = var.metrics.enabled
-      labels  = local.tenant_labels
-    }
+    podLabels = local.tenant_labels
   })
 
   # One static entry per source, as a List generator requires even at one. Each credential's

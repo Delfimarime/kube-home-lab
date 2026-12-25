@@ -19,10 +19,10 @@ variable "argocd" {
   default     = {}
 }
 
-# The three stores, as addresses rather than as switches.
+# The stores, as addresses rather than as switches.
 #
-# **A datasource's type is not an input.** An address named `metrics_url` becomes a `prometheus`
-# datasource, `logs_url` a `loki` one and `traces_url` a `tempo` one. Replacing the store behind a
+# **A datasource's type is not an input.** An address named `logs_url` becomes a `loki`
+# datasource and `traces_url` a `tempo` one. Replacing the store behind a
 # capability means replacing it with something speaking the same query API, so a type input would
 # be flexibility nobody would ever spend.
 #
@@ -30,25 +30,8 @@ variable "argocd" {
 # two truths that could disagree, and every correlation link would then be wired against a
 # datasource that is not there. An address is either reachable or `null`, and cannot lie about it.
 #
-# The check that at least one of the three is set lives here rather than in three places: one
-# console over nothing is a console with no datasource, no correlation and nothing to show, and
-# whichever of the three names the mistake, the mistake is the same one.
-variable "metrics_url" {
-  type        = string
-  description = "Base URL of the metrics store's query API. null when the environment stores no metrics."
-  default     = null
-
-  validation {
-    condition     = var.metrics_url == null || can(regex("^https?://", coalesce(var.metrics_url, "x")))
-    error_message = "metrics_url must be an http:// or https:// URL — a bare host and port produces a datasource Grafana cannot query."
-  }
-
-  validation {
-    condition     = anytrue([var.metrics_url != null, var.logs_url != null, var.traces_url != null])
-    error_message = "at least one of metrics_url, logs_url and traces_url must be set: with all three null there is no datasource to create and nothing for the console to read."
-  }
-}
-
+# The check that at least one is set lives here rather than in both places: one console over nothing
+# is a console with no datasource, no correlation and nothing to show.
 variable "logs_url" {
   type        = string
   description = "Base URL of the log store's query API. null when the environment stores no logs."
@@ -57,6 +40,11 @@ variable "logs_url" {
   validation {
     condition     = var.logs_url == null || can(regex("^https?://", coalesce(var.logs_url, "x")))
     error_message = "logs_url must be an http:// or https:// URL — a bare host and port produces a datasource Grafana cannot query."
+  }
+
+  validation {
+    condition     = var.logs_url != null || var.traces_url != null
+    error_message = "at least one of logs_url and traces_url must be set: with both null there is no datasource to create and nothing for the console to read."
   }
 }
 
@@ -278,23 +266,13 @@ variable "trust_bundle_name" {
   }
 }
 
-# An object rather than a bare bool so that whatever else scraping needs — an interval, a label —
-# has somewhere to go without renaming the input a second time.
-#
-# It asserts a fact about the cluster rather than switching a feature on: that the operator's CRDs
-# exist and something is reading them. Declared where they do not, the ServiceMonitor fails the
-# sync or is never read, and this console would be the one workload whose own health nobody sees.
-# `tenant` is which tenant this console's own telemetry is stored under, written onto its Service
-# and its pods as a label the collector discovers. Null leaves both unlabelled, which is collected
-# as the cluster's own — the ordinary answer for a console that is part of the platform rather than
-# of anything running on it.
-variable "metrics" {
-  type = object({
-    enabled = optional(bool, false)
-    tenant  = optional(string)
-  })
-  description = "Whether the cluster has the scrape CRDs and a collector reading them, so this workload declares scraping, and the tenant its own telemetry belongs to."
-  default     = {}
+# Which tenant this console's own logs are stored under, written onto its pods as a label the
+# collector discovers. Null leaves them unlabelled, which is collected as the cluster's own — the
+# ordinary answer for a console that is part of the platform rather than of anything running on it.
+variable "tenant" {
+  type        = string
+  description = "The tenant this workload's own logs belong to. null: the cluster's own."
+  default     = null
 }
 
 # The Grafana chart: which version, and an escape hatch for whatever this module does not model.

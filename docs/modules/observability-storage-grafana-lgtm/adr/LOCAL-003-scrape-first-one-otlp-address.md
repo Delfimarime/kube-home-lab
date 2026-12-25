@@ -5,6 +5,10 @@
 revised 2026-08-16 (the features follow a component's presence, not a flag —
 [LOCAL-007](LOCAL-007-a-signal-is-its-own-configuration.md))
 
+> **Revised 2026-12-25.** Metrics are no longer collected
+> ([ADR 030](../../../adr/030-metrics-are-not-collected.md)). What stands: logs are
+> tailed, traces are pushed, and one neutral OTLP address receives them. Scraping is gone.
+
 **Scraping is the default path and only traces are pushed; one collector, and one neutral OTLP
 address for everything else.**
 

@@ -3,6 +3,9 @@
 **Status:** accepted · **Scope:** module — `observability-storage-grafana-lgtm` ·
 **Date:** 2026-08-16
 
+> **Revised 2026-12-25.** Metrics are no longer collected
+> ([ADR 030](../../../adr/030-metrics-are-not-collected.md)). The signals are `logs` and `traces`.
+
 **Each signal is one optional block, and the block's presence is what ships its store.**
 
 ## Decision

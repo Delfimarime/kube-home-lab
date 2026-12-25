@@ -16,9 +16,10 @@ ADR links are by number: [`004`](docs/adr/004-scrape-config-via-prometheus-crds.
 ## 1. Boundaries
 
 **1.1** This repository provisions platform capabilities and **never a prerequisite**. k3s, Argo
-CD, the Gateway and PostgreSQL are things an environment already has. Don't add a directory that
-runs one — that is a different project sharing a checkout.
-[scope](docs/platform.md#scope), [`008`](docs/adr/008-postgresql-is-external.md)
+CD, the Gateway, PostgreSQL, cert-manager and trust-manager are things an environment already has.
+Don't add a directory that runs one — that is a different project sharing a checkout.
+[scope](docs/platform.md#scope), [`008`](docs/adr/008-postgresql-is-external.md),
+[`029`](docs/adr/029-the-certificate-controllers-are-external.md)
 
 **1.2** A module never grows into provisioning what it consumes — the corollary of §1.1 at
 module scope.
@@ -69,11 +70,10 @@ author one from scratch when no upstream chart exists (*custom*).
 chart's values schema changing underneath a module silently.
 [`010`](docs/adr/010-resources-delivered-via-chart.md)
 
-**2.6** No chart here generates a credential. `ignoreDifferences` has exactly **two** legitimate
-uses, and both protect a field whose content is owned by something other than the chart:
-cert-manager's cainjector rewriting `/webhooks/*/clientConfig/caBundle`, and the `.data` of a
-placeholder Secret an operator fills (§5.2) — the latter always paired with
-`RespectIgnoreDifferences=true`, which is the half people miss. **Reaching for that mechanism
+**2.6** No chart here generates a credential. `ignoreDifferences` has exactly **one** legitimate
+use, protecting a field whose content is owned by something other than the chart: the `.data` of a
+placeholder Secret an operator fills (§5.2) — always paired with `RespectIgnoreDifferences=true`,
+which is the half people miss. **Reaching for that mechanism
 anywhere else means the chart is wrong**, and protecting a credential a chart *generated* is
 still the case that means it.
 [`007`](docs/adr/007-modules-receive-credentials.md),
@@ -100,17 +100,13 @@ Shapes in [contracts](docs/platform.md#contracts).
 reference — because one hostname cannot name two surfaces and one listener cannot be the right
 answer for both an API and an admin console. `services` replaces `gateway`; nothing takes both.
 
-**3.2** `metrics` is a fourth input and **not** a contract. Two fields, taken by every module whose
-workload can emit a `ServiceMonitor`; a module with no metrics endpoint doesn't take it. `enabled`,
-default `false`, asserts the cluster has the CRDs *and* a collector, and the root derives it from
-whether a metrics store ships. `tenant`, default `null`, is which tenant that workload's telemetry
-is stored under, written onto its Service and its pods as `opentelemetry.io/tenant`; `null` stores it
-as the cluster's own. [`016`](docs/adr/016-metrics-is-the-fourth-input.md)
-[`024`](docs/adr/024-the-metrics-fact-is-derived.md)
+**3.2** `tenant` is a fourth input and **not** a contract. It is which tenant a workload's logs are
+stored under, written onto its pods as `opentelemetry.io/tenant`; `null`, the default, stores them as
+the cluster's own. The root derives it.
 [`025`](docs/adr/025-a-workload-carries-its-tenant.md)
 
-**3.3** Related inputs are one object, not a prefix: `cert_manager.chart_version`, not
-`chart_versions.cert_manager`. The object is the subject, and is where the next field about that
+**3.3** Related inputs are one object, not a prefix: `trust_bundle.name`, not
+`names.trust_bundle`. The object is the subject, and is where the next field about that
 subject goes without renaming anything.
 
 **3.4** A module declares the fields it reads and no others. Taking a contract's whole shape to
@@ -221,11 +217,9 @@ and does not request a certificate of its own.
 
 ## 8. Observability
 
-**8.1** Scrape config goes through Prometheus-operator CRDs (`ServiceMonitor`/`PodMonitor`), read
-directly by the collector. A workload declares scraping through its own chart's
-`serviceMonitor.enabled` — never hand-written scrape config or a vendor equivalent. Chartless
-workloads are the exception and need one written by hand. The observability module installs the
-CRD bundle. [`004`](docs/adr/004-scrape-config-via-prometheus-crds.md)
+**8.1** **Metrics are not collected.** No module renders a `ServiceMonitor`, takes a metrics input or
+installs the Prometheus-operator CRDs; a chart that renders one by default has it switched off
+explicitly. [`030`](docs/adr/030-metrics-are-not-collected.md)
 
 **8.2** The stores are multi-tenant and **the tenant is trusted, not verified**. `X-Scope-OrgID`
 comes from the caller and nothing validates it — tenancy buys per-tenant limits and retention,
@@ -266,8 +260,8 @@ nothing checks and this repository renumbers.
 **10.4** **Scope test.** If reversing a decision would change code outside the module, it is
 platform-wide → `docs/adr/NNN-slug.md`. Otherwise it is module-scoped →
 `docs/modules/<module>/adr/LOCAL-NNN-slug.md`. [`004`](docs/adr/004-scrape-config-via-prometheus-crds.md)
-is the trap: it reads like an observability decision and is platform-wide, because it is why
-every module declares scraping through its chart.
+was the trap: it read like an observability decision and was platform-wide, because it was why
+every module declared scraping through its chart.
 
 **10.5** **The test has a tell.** A module ADR that wants to cite another module's ADR has failed
 it — lift the decision instead of linking across. ADRs

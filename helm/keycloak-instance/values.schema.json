@@ -9,8 +9,7 @@
     "service",
     "hostname",
     "database",
-    "bootstrapAdmin",
-    "metrics"
+    "bootstrapAdmin"
   ],
   "properties": {
     "name": {
@@ -161,25 +160,11 @@
         }
       }
     },
-    "metrics": {
-      "description": "Whether the cluster has the scrape CRDs and a collector reading them, and the tenant this workload's telemetry belongs to.",
+    "podLabels": {
+      "description": "Extra labels on the pods. Label values are strings, and a number or a boolean written here reaches the API server as the wrong type.",
       "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "enabled"
-      ],
-      "properties": {
-        "enabled": {
-          "description": "Written into spec.serviceMonitor.enabled and never omitted: that field defaults to true, so an unset value on a cluster without the Prometheus operator's CRDs fails the sync. A boolean, because the string \"false\" is true.",
-          "type": "boolean"
-        },
-        "labels": {
-          "description": "The tenant, written onto the Service and onto the pods. Label values are strings, and a number or a boolean written here reaches the API server as the wrong type.",
-          "type": "object",
-          "additionalProperties": {
-            "type": "string"
-          }
-        }
+      "additionalProperties": {
+        "type": "string"
       }
     }
   }
